@@ -949,7 +949,7 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
     
     private func ensureHasTimer() {
         if self.playerUpdateTimer == nil {
-            let timer = SwiftSignalKit.Timer(timeout: 0.016, repeat: true, completion: { [weak self] in
+            let timer = SwiftSignalKit.Timer(timeout: 0.1, repeat: true, completion: { [weak self] in
                 self?.updateStatus()
                 }, queue: Queue.mainQueue())
             self.playerUpdateTimer = timer
