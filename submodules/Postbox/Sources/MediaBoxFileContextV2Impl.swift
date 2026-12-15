@@ -575,7 +575,8 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
         private func linkCompleteFileIfFullyWritten() {
             if !self.isComplete, let truncationSize = self.fileMap.truncationSize, truncationSize == self.fileMap.sum {
                 self.isComplete = true
-                
+                self.flushFileMapIfNeeded(force: true)
+
                 self.destinationFile?.sync()
                 let linkResult = link(self.partialPath, self.fullPath)
                 if linkResult != 0 {
@@ -584,6 +585,23 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
             }
         }
         
+        /// Energygram: persist the range map and the storage accounting at most twice a second
+        /// instead of on every downloaded part. A 500 MB fetch otherwise performs one full .meta
+        /// rewrite (with CRC32) and one complete SQLite transaction per 128-512 KB part — thousands
+        /// of transactions per download. A crash can already lose a part in flight, so a bounded
+        /// 500 ms staleness window changes no recovery semantics: the in-memory map stays exact, the
+        /// persisted one may only ever claim LESS than is on disk (never more, which init validates
+        /// against), and the completion path serializes unconditionally.
+        private var lastFileMapSerializeTime: Double = 0.0
+        private func flushFileMapIfNeeded(force: Bool) {
+            let now = CFAbsoluteTimeGetCurrent()
+            if force || now - self.lastFileMapSerializeTime >= 0.5 {
+                self.lastFileMapSerializeTime = now
+                self.fileMap.serialize(manager: self.manager, to: self.metaPath)
+                self.storageBox?.update(id: self.resourceId, size: self.fileMap.sum)
+            }
+        }
+
         /// Writes `dataRange` of `data` at `resourceOffset` and records it in the map.
         /// Returns false when the bytes are not known to be on disk; the caller decides
         /// what that means (a fetch fails, a local store is merely logged).
@@ -657,9 +675,7 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
             } else {
                 let range: Range<Int64> = resourceOffset ..< (resourceOffset + Int64(dataRange.count))
                 self.fileMap.fill(range)
-                self.fileMap.serialize(manager: self.manager, to: self.metaPath)
-                
-                self.storageBox?.update(id: self.resourceId, size: self.fileMap.sum)
+                self.flushFileMapIfNeeded(force: false)
                 return true
             }
         }
@@ -728,9 +744,7 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
                 return false
             } else {
                 self.fileMap.fill(range)
-                self.fileMap.serialize(manager: self.manager, to: self.metaPath)
-                
-                self.storageBox?.update(id: self.resourceId, size: self.fileMap.sum)
+                self.flushFileMapIfNeeded(force: false)
                 return true
             }
         }
