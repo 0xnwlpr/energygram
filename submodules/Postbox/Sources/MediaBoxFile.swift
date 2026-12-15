@@ -46,7 +46,7 @@ final class MediaBoxPartialFile {
     
     private var currentFetch: (Promise<[(Range<Int64>, MediaBoxFetchPriority)]>, Disposable)?
     private var processedAtLeastOneFetch: Bool = false
-    private var lastFileMapSerializeTime: Double = 0.0
+    private var lastStorageAccountingUpdateTime: Double = 0.0
     
     init?(queue: Queue, manager: MediaBoxFileManager, storageBox: StorageBox, resourceId: Data, path: String, metaPath: String, completePath: String, completed: @escaping (Int64) -> Void) {
         assert(queue.isCurrent())
@@ -293,18 +293,16 @@ final class MediaBoxPartialFile {
         
         let range: Range<Int64> = offset ..< (offset + Int64(dataRange.count))
         self.fileMap.fill(range)
+        self.fileMap.serialize(manager: self.manager, to: self.metaPath)
 
-        // Energygram: persist the range map and the storage accounting at most twice a second
-        // instead of on every downloaded part. Each part otherwise cost a full .meta rewrite
-        // (with CRC32) plus a complete SQLite transaction — thousands per large download. The
-        // in-memory map stays exact; the persisted one may only ever claim LESS than is on disk
-        // (safe on crash recovery), the completion paths link the file away and update accounting
-        // unconditionally, and reset/truncate serialize as before.
+        // Energygram: the meta file stays eagerly serialized on every part — other instances
+        // (a synchronous resourceData probe, a reopened context after close) read it from disk
+        // and depend on its exactness. What is debounced is only the SQLite accounting update:
+        // an absolute, idempotent size value that completion paths and the storage scan rewrite
+        // unconditionally, so skipping the intermediate states of it loses nothing.
         let now = CFAbsoluteTimeGetCurrent()
-        if now - self.lastFileMapSerializeTime >= 0.5 {
-            self.lastFileMapSerializeTime = now
-            self.fileMap.serialize(manager: self.manager, to: self.metaPath)
-
+        if now - self.lastStorageAccountingUpdateTime >= 0.5 {
+            self.lastStorageAccountingUpdateTime = now
             self.storageBox.update(id: self.resourceId, size: self.fileMap.sum)
         }
 
