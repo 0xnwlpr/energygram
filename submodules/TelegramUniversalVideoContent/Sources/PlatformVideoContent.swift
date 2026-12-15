@@ -130,6 +130,7 @@ private final class PlatformVideoContentNode: ASDisplayNode, UniversalVideoConte
     
     private var initializedStatus = false
     private var statusValue = MediaPlayerStatus(generationTimestamp: 0.0, duration: 0.0, dimensions: CGSize(), timestamp: 0.0, baseRate: 1.0, seekId: 0, status: .paused, soundEnabled: true)
+    private var pausedForBackground = false
     private var isBuffering = false
     private let _status = ValuePromise<MediaPlayerStatus>()
     var status: Signal<MediaPlayerStatus, NoError> {
@@ -249,12 +250,25 @@ private final class PlatformVideoContentNode: ASDisplayNode, UniversalVideoConte
                 return
             }
             layer.player = strongSelf.player
+            // Energygram: resume only a video the background pause stopped (see below); a user-paused
+            // one stays paused.
+            if strongSelf.pausedForBackground {
+                strongSelf.pausedForBackground = false
+                strongSelf.play()
+            }
         })
         self.willResignActiveObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
             guard let strongSelf = self, let layer = strongSelf.playerNode.layer as? AVPlayerLayer else {
                 return
             }
             layer.player = nil
+            // Energygram: detaching the layer stops rendering but not the player's clock — a muted or
+            // looping gallery video kept advancing (and pulling media) through the whole background
+            // grace period. Pause it like any non-PiP video player does.
+            if strongSelf.player.rate != 0.0 {
+                strongSelf.pausedForBackground = true
+                strongSelf.pause()
+            }
         })
     }
     

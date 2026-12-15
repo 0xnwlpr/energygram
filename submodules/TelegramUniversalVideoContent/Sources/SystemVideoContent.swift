@@ -86,6 +86,8 @@ private final class SystemVideoContentNode: ASDisplayNode, UniversalVideoContent
     
     private var didPlayToEndTimeObserver: NSObjectProtocol?
     private var timeObserver: Any?
+    private var pausedForBackground = false
+    private var applicationStateObservers: [NSObjectProtocol] = []
     
     private var seekId: Int = 0
     
@@ -144,9 +146,30 @@ private final class SystemVideoContentNode: ASDisplayNode, UniversalVideoContent
             strongSelf.statusValue = MediaPlayerStatus(generationTimestamp: 0.0, duration: strongSelf.statusValue.duration, dimensions: CGSize(), timestamp: CMTimeGetSeconds(time), baseRate: 1.0, seekId: strongSelf.seekId, status: strongSelf.statusValue.status, soundEnabled: true)
             strongSelf._status.set(strongSelf.statusValue)
         }
+
+        // Energygram: no background handling existed here at all — the player kept its rate, its
+        // periodic time observer and decoding through the background grace period. Pause and resume
+        // like the other in-app video surfaces.
+        self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
+            guard let strongSelf = self, strongSelf.player.rate != 0.0 else {
+                return
+            }
+            strongSelf.pausedForBackground = true
+            strongSelf.pause()
+        }))
+        self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil, using: { [weak self] _ in
+            guard let strongSelf = self, strongSelf.pausedForBackground else {
+                return
+            }
+            strongSelf.pausedForBackground = false
+            strongSelf.play()
+        }))
     }
     
     deinit {
+        for observer in self.applicationStateObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         if let timeObserver = self.timeObserver {
             self.player.removeTimeObserver(timeObserver)
         }
