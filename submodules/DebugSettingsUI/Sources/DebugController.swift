@@ -2735,7 +2735,13 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
     })
     
     let appGroupName = "group.\(Bundle.main.bundleIdentifier!)"
-    let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+    var maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+    if maybeAppGroupUrl == nil,
+       let configuredGroup = Bundle.main.object(forInfoDictionaryKey: "EnergygramAppGroupIdentifier") as? String,
+       configuredGroup.hasPrefix("group."),
+       let configuredUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: configuredGroup) {
+        maybeAppGroupUrl = configuredUrl
+    }
     
     var hasLegacyAppData = false
     if let appGroupUrl = maybeAppGroupUrl {

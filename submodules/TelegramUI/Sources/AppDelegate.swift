@@ -228,6 +228,61 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     )
 }
 
+private func embeddedProvisioningEntitlements() -> [String: Any]? {
+    guard let profilePath = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
+          let profileData = try? Data(contentsOf: URL(fileURLWithPath: profilePath)),
+          let startRange = profileData.range(of: Data("<?xml".utf8)),
+          let endRange = profileData.range(of: Data("</plist>".utf8), in: startRange.lowerBound..<profileData.endIndex) else {
+        return nil
+    }
+    let plistData = profileData.subdata(in: startRange.lowerBound..<endRange.upperBound)
+    guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] else {
+        return nil
+    }
+    return plist["Entitlements"] as? [String: Any]
+}
+
+private func resolveEnergygramAppGroup(baseAppBundleId: String) -> (name: String, url: URL?) {
+    let defaultGroup = "group.\(baseAppBundleId)"
+    if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: defaultGroup) {
+        return (defaultGroup, url)
+    }
+    if let configuredGroup = Bundle.main.object(forInfoDictionaryKey: "EnergygramAppGroupIdentifier") as? String,
+       configuredGroup.hasPrefix("group."),
+       let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: configuredGroup) {
+        return (configuredGroup, url)
+    }
+    if let entitlements = embeddedProvisioningEntitlements(),
+       let groups = entitlements["com.apple.security.application-groups"] as? [String] {
+        for groupId in groups where groupId.hasPrefix("group.") {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupId) {
+                return (groupId, url)
+            }
+        }
+    }
+    return (defaultGroup, nil)
+}
+
+private func hasEnergygramCloudKitEntitlement() -> Bool {
+    if (Bundle.main.object(forInfoDictionaryKey: "EnergygramDisableICloud") as? Bool) == true {
+        return false
+    }
+    guard let entitlements = embeddedProvisioningEntitlements() else {
+        return true
+    }
+    return entitlements["com.apple.developer.icloud-services"] != nil && entitlements["com.apple.developer.icloud-container-identifiers"] != nil
+}
+
+private func hasEnergygramSiriEntitlement() -> Bool {
+    if (Bundle.main.object(forInfoDictionaryKey: "EnergygramDisableSiri") as? Bool) == true {
+        return false
+    }
+    guard let entitlements = embeddedProvisioningEntitlements() else {
+        return true
+    }
+    return (entitlements["com.apple.developer.siri"] as? Bool) == true
+}
+
 @objc(AppDelegate) class AppDelegate: UIResponder, UIApplicationDelegate, PKPushRegistryDelegate, UNUserNotificationCenterDelegate, URLSessionDelegate, URLSessionTaskDelegate {
     @objc var window: UIWindow?
     var nativeWindow: (UIWindow & WindowHost)?
@@ -309,7 +364,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
-        let appGroupName = "group.\(baseAppBundleId)"
+        let appGroupName = resolveEnergygramAppGroup(baseAppBundleId: baseAppBundleId).name
 
         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
         configuration.sharedContainerIdentifier = appGroupName
@@ -564,11 +619,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
-        let appGroupName = "group.\(baseAppBundleId)"
+        let resolvedAppGroup = resolveEnergygramAppGroup(baseAppBundleId: baseAppBundleId)
+        let appGroupName = resolvedAppGroup.name
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        let maybeAppGroupUrl = resolvedAppGroup.url
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
@@ -684,7 +740,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             encryptionProvider: OpenSSLEncryptionProvider(),
             deviceModelName: nil,
             useBetaFeatures: !buildConfig.isAppStoreBuild,
-            isICloudEnabled: buildConfig.isICloudEnabled,
+            isICloudEnabled: buildConfig.isICloudEnabled && hasEnergygramCloudKitEntitlement(),
             // Only the main app passes a factory: extensions stay on MtProtoKit. Whether the Rust
             // engine runs is decided per account by resolveNetworkEngine (Debug Settings switch,
             // mtproto_engine_rust_disabled, the factory's own declines).
@@ -948,19 +1004,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             })
         }, requestSiriAuthorization: { completion in
-            if #available(iOS 10, *) {
-                INPreferences.requestSiriAuthorization { status in
-                    if case .authorized = status {
-                        completion(true)
-                    } else {
-                        completion(false)
+            if buildConfig.isSiriEnabled && hasEnergygramSiriEntitlement() {
+                if #available(iOS 10, *) {
+                    INPreferences.requestSiriAuthorization { status in
+                        if case .authorized = status {
+                            completion(true)
+                        } else {
+                            completion(false)
+                        }
                     }
+                } else {
+                    completion(false)
                 }
             } else {
                 completion(false)
             }
         }, siriAuthorization: {
-            if buildConfig.isSiriEnabled {
+            if buildConfig.isSiriEnabled && hasEnergygramSiriEntitlement() {
                 if #available(iOS 10, *) {
                     switch INPreferences.siriAuthorizationStatus() {
                     case .authorized:
