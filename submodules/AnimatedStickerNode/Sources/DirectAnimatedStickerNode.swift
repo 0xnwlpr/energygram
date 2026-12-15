@@ -102,12 +102,30 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
     private var energygramPolicyObserver: NSObjectProtocol?
-    
+
+    private var cachedIsLowPowerModeEnabled: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var cachedThermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
+    private var powerStateObserver: NSObjectProtocol?
+    private var thermalStateObserver: NSObjectProtocol?
+
 
     override public init() {
 
         super.init()
-        
+
+        self.powerStateObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.cachedIsLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+        })
+        self.thermalStateObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.cachedThermalState = ProcessInfo.processInfo.thermalState
+        })
+
         self.backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
             guard let self else {
                 return
@@ -139,6 +157,12 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
         }
         if let energygramPolicyObserver = self.energygramPolicyObserver {
             NotificationCenter.default.removeObserver(energygramPolicyObserver)
+        }
+        if let powerStateObserver = self.powerStateObserver {
+            NotificationCenter.default.removeObserver(powerStateObserver)
+        }
+        if let thermalStateObserver = self.thermalStateObserver {
+            NotificationCenter.default.removeObserver(thermalStateObserver)
         }
         self.sourceDisposable?.dispose()
         self.nextFrameTimer?.invalidate()
@@ -205,9 +229,9 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
     private func currentStepAndTimeout() -> (frameStep: Int, timeout: Double)? {
         let powerPolicy = EnergygramRuntimePolicy.power
         if let lottieInstance = self.lottieInstance {
-            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(lottieInstance.frameRate), allowsFrameSkipping: true, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
+            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(lottieInstance.frameRate), allowsFrameSkipping: true, isLowPowerModeEnabled: self.cachedIsLowPowerModeEnabled, thermalState: self.cachedThermalState, force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
         } else if let videoSource = self.videoSource {
-            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(videoSource.frameRate), allowsFrameSkipping: false, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
+            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(videoSource.frameRate), allowsFrameSkipping: false, isLowPowerModeEnabled: self.cachedIsLowPowerModeEnabled, thermalState: self.cachedThermalState, force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
         } else {
             return nil
         }
