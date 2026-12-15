@@ -418,16 +418,8 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
             return
         }
         self.didSetupHistoryPreload = true
-        let enablePreload = self.context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings]))
-        |> map { sharedData -> Bool in
-            var automaticMediaDownloadSettings: MediaAutoDownloadSettings
-            if let value = sharedData.entries[ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings]?.get(MediaAutoDownloadSettings.self) {
-                automaticMediaDownloadSettings = value
-            } else {
-                automaticMediaDownloadSettings = MediaAutoDownloadSettings.defaultSettings
-            }
-            return automaticMediaDownloadSettings.energyUsageSettings.autodownloadInBackground
-        }
+        let enablePreload = self.context.sharedContext.energyUsageSettingsSignal
+        |> map { $0.autodownloadInBackground }
         |> distinctUntilChanged
         self.context.account.viewTracker.chatListPreloadItems.set(combineLatest(queue: .mainQueue(),
             self.context.sharedContext.enablePreloads.get(),

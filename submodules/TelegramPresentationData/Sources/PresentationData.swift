@@ -525,25 +525,89 @@ private func automaticThemeShouldSwitchNow(_ parameters: AutomaticThemeSwitchPar
 private func automaticThemeShouldSwitch(_ settings: AutomaticThemeSwitchSetting, systemUserInterfaceStyle: WindowUserInterfaceStyle) -> Signal<Bool, NoError> {
     if settings.force {
         return .single(true)
-    } else if case .explicitNone = settings.trigger {
+    }
+    switch settings.trigger {
+    case .explicitNone:
         return .single(false)
-    } else {
+    case .system:
+        return .single(systemUserInterfaceStyle == .dark)
+    case let .brightness(threshold):
         return Signal { subscriber in
-            let parameters = AutomaticThemeSwitchParameters(settings: settings)
-            subscriber.putNext(automaticThemeShouldSwitchNow(parameters, systemUserInterfaceStyle: systemUserInterfaceStyle))
+            subscriber.putNext(mainWindowScreen.brightness <= CGFloat(threshold))
             
-            let timer = SwiftSignalKit.Timer(timeout: 1.0, repeat: true, completion: {
-                subscriber.putNext(automaticThemeShouldSwitchNow(parameters, systemUserInterfaceStyle: systemUserInterfaceStyle))
-            }, queue: Queue.mainQueue())
-            timer.start()
+            let observer = NotificationCenter.default.addObserver(forName: UIScreen.brightnessDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
+                subscriber.putNext(mainWindowScreen.brightness <= CGFloat(threshold))
+            })
             
             return ActionDisposable {
-                timer.invalidate()
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+        |> runOn(Queue.mainQueue())
+        |> distinctUntilChanged
+    case .timeBased:
+        return Signal { subscriber in
+            var timer: SwiftSignalKit.Timer?
+            
+            var evaluate: (() -> Void)?
+            evaluate = {
+                let parameters = AutomaticThemeSwitchParameters(settings: settings)
+                subscriber.putNext(automaticThemeShouldSwitchNow(parameters, systemUserInterfaceStyle: systemUserInterfaceStyle))
+                timer?.invalidate()
+                if case let .time(fromSeconds, toSeconds) = parameters.trigger {
+                    let nowTimestamp = Date().timeIntervalSince1970
+                    let nowSeconds = roundTimeToDay(Int32(nowTimestamp))
+                    let delay = nextAutomaticThemeSwitchDelay(nowSeconds: nowSeconds, fromSeconds: fromSeconds, toSeconds: toSeconds)
+                    let fractionalSecond = nowTimestamp.truncatingRemainder(dividingBy: 1.0)
+                    let timeout = max(0.5, Double(delay) - fractionalSecond + 0.1)
+                    let newTimer = SwiftSignalKit.Timer(timeout: timeout, repeat: false, completion: {
+                        evaluate?()
+                    }, queue: Queue.mainQueue())
+                    timer = newTimer
+                    newTimer.start()
+                }
+            }
+            
+            evaluate?()
+            
+            let significantTimeObserver = NotificationCenter.default.addObserver(forName: UIApplication.significantTimeChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
+                evaluate?()
+            })
+            let foregroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: OperationQueue.main, using: { _ in
+                evaluate?()
+            })
+            
+            return ActionDisposable {
+                Queue.mainQueue().async {
+                    timer?.invalidate()
+                    evaluate = nil
+                }
+                NotificationCenter.default.removeObserver(significantTimeObserver)
+                NotificationCenter.default.removeObserver(foregroundObserver)
             }
         }
         |> runOn(Queue.mainQueue())
         |> distinctUntilChanged
     }
+}
+
+public func nextAutomaticThemeSwitchDelay(nowSeconds: Int32, fromSeconds: Int32, toSeconds: Int32) -> Int32 {
+    func normalize(_ x: Int32) -> Int32 {
+        return ((x % 86400) + 86400) % 86400
+    }
+    let now = normalize(nowSeconds)
+    let boundaries = [normalize(fromSeconds), normalize((toSeconds + 1) % 86400), 0]
+    var best: Int32 = 86400
+    for boundary in boundaries {
+        var delta = boundary - now
+        if delta <= 0 {
+            delta += 86400
+        }
+        if delta < best {
+            best = delta
+        }
+    }
+    return max(1, best)
 }
 
 // The reported UIDevice.batteryLevel (0...1, or -1 when unknown) as a whole percentage: rounded, never truncated,
@@ -572,8 +636,61 @@ public func automaticEnergyUsageShouldBeOn(activationThreshold: Int32, batteryLe
     }
 }
 
-public func automaticEnergyUsageShouldBeOnNow(settings: MediaAutoDownloadSettings) -> Bool {
+public func automaticEnergyUsageShouldBeOn(
+    activationThreshold: Int32,
+    batteryLevel: Float,
+    isLowPowerModeEnabled: Bool,
+    thermalState: ProcessInfo.ThermalState
+) -> Bool {
+    if activationThreshold <= 4 {
+        return false
+    } else if activationThreshold >= 96 {
+        return true
+    } else if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical {
+        return true
+    } else {
+        return automaticEnergyUsageShouldBeOn(activationThreshold: activationThreshold, batteryLevel: batteryLevel)
+    }
+}
+
+public struct AutomaticEnergyUsageThermalDwell {
+    public static let returnDwellSeconds: Double = 30.0
+    
+    private var isThermallyThrottled = false
+    private var cooledDownAt: Double?
+    
+    public init() {
+    }
+    
+    public mutating func update(thermalState: ProcessInfo.ThermalState, now: Double) -> (isThrottled: Bool, remainingDwell: Double?) {
+        if thermalState == .serious || thermalState == .critical {
+            self.isThermallyThrottled = true
+            self.cooledDownAt = nil
+            return (true, nil)
+        } else if self.isThermallyThrottled {
+            if self.cooledDownAt == nil {
+                self.cooledDownAt = now
+            }
+            let elapsed = now - self.cooledDownAt!
+            if elapsed >= Self.returnDwellSeconds {
+                self.isThermallyThrottled = false
+                self.cooledDownAt = nil
+                return (false, nil)
+            } else {
+                return (true, Self.returnDwellSeconds - elapsed)
+            }
+        } else {
+            return (false, nil)
+        }
+    }
+}
+
+public func automaticEnergyUsageTriggeredByBattery(settings: MediaAutoDownloadSettings) -> Bool {
     return automaticEnergyUsageShouldBeOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel)
+}
+
+public func automaticEnergyUsageShouldBeOnNow(settings: MediaAutoDownloadSettings) -> Bool {
+    return automaticEnergyUsageShouldBeOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
 }
 
 public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings) -> Signal<Bool, NoError> {
@@ -583,14 +700,54 @@ public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings) 
         return .single(true)
     } else {
         return Signal { subscriber in
-            subscriber.putNext(automaticEnergyUsageShouldBeOnNow(settings: settings))
+            var dwell = AutomaticEnergyUsageThermalDwell()
+            var dwellTimer: SwiftSignalKit.Timer?
             
-            let observer = NotificationCenter.default.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
-                subscriber.putNext(automaticEnergyUsageShouldBeOnNow(settings: settings))
+            var evaluate: (() -> Void)?
+            evaluate = {
+                dwellTimer?.invalidate()
+                dwellTimer = nil
+                
+                let thermalResult = dwell.update(thermalState: ProcessInfo.processInfo.thermalState, now: ProcessInfo.processInfo.systemUptime)
+                
+                let value: Bool
+                if thermalResult.isThrottled || ProcessInfo.processInfo.isLowPowerModeEnabled {
+                    value = true
+                } else {
+                    value = automaticEnergyUsageShouldBeOnNow(settings: settings)
+                }
+                
+                if let remainingDwell = thermalResult.remainingDwell, thermalResult.isThrottled {
+                    let timer = SwiftSignalKit.Timer(timeout: remainingDwell + 0.1, repeat: false, completion: {
+                        evaluate?()
+                    }, queue: Queue.mainQueue())
+                    dwellTimer = timer
+                    timer.start()
+                }
+                
+                subscriber.putNext(value)
+            }
+            
+            evaluate?()
+            
+            let batteryObserver = NotificationCenter.default.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
+                evaluate?()
+            })
+            let powerStateObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: OperationQueue.main, using: { _ in
+                evaluate?()
+            })
+            let thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
+                evaluate?()
             })
             
             return ActionDisposable {
-                NotificationCenter.default.removeObserver(observer)
+                Queue.mainQueue().async {
+                    dwellTimer?.invalidate()
+                    evaluate = nil
+                }
+                NotificationCenter.default.removeObserver(batteryObserver)
+                NotificationCenter.default.removeObserver(powerStateObserver)
+                NotificationCenter.default.removeObserver(thermalObserver)
             }
         }
         |> runOn(Queue.mainQueue())

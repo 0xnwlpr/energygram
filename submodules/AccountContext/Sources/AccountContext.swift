@@ -1577,6 +1577,7 @@ public protocol SharedAccountContext: AnyObject {
     var currentChatSettings: Atomic<ChatSettings> { get }
     
     var energyUsageSettings: EnergyUsageSettings { get }
+    var energyUsageSettingsSignal: Signal<EnergyUsageSettings, NoError> { get }
     
     var applicationBindings: TelegramApplicationBindings { get }
     

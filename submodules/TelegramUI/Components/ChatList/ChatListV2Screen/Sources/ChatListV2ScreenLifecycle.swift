@@ -52,17 +52,19 @@ extension ChatListV2Screen {
         let lifecycle = self.lifecycle
         if lifecycle.powerSavingMonitoringDisposable == nil {
             lifecycle.powerSavingMonitoringDisposable = (self.context.sharedContext.automaticMediaDownloadSettings
-            |> mapToSignal { settings -> Signal<Bool, NoError> in
+            |> mapToSignal { settings -> Signal<(Bool, MediaAutoDownloadSettings), NoError> in
                 return automaticEnergyUsageShouldBeOn(settings: settings)
+                |> map { ($0, settings) }
             }
-            |> distinctUntilChanged).startStrict(next: { [weak self] isPowerSavingEnabled in
+            |> distinctUntilChanged(isEqual: { $0.0 == $1.0 })
+            |> deliverOnMainQueue).startStrict(next: { [weak self] isPowerSavingEnabled, settings in
                 guard let self else {
                     return
                 }
                 // Shared with the chat screen, so only one screen toasts a transition.
                 let previousValue = ChatListControllerImpl.sharedPreviousPowerSavingEnabled
                 ChatListControllerImpl.sharedPreviousPowerSavingEnabled = isPowerSavingEnabled
-                if isPowerSavingEnabled != previousValue && previousValue != nil && isPowerSavingEnabled {
+                if isPowerSavingEnabled != previousValue && previousValue != nil && isPowerSavingEnabled && automaticEnergyUsageTriggeredByBattery(settings: settings) {
                     let batteryLevel = UIDevice.current.batteryLevel
                     if batteryLevel > 0.0 && self.view.window != nil, let percentage = batteryPercentage(level: batteryLevel) {
                         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }

@@ -404,16 +404,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
             return (state, filterId)
         })
         
-        let enablePreload = context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings]))
-        |> map { sharedData -> Bool in
-            var automaticMediaDownloadSettings: MediaAutoDownloadSettings
-            if let value = sharedData.entries[ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings]?.get(MediaAutoDownloadSettings.self) {
-                automaticMediaDownloadSettings = value
-            } else {
-                automaticMediaDownloadSettings = MediaAutoDownloadSettings.defaultSettings
-            }
-            return automaticMediaDownloadSettings.energyUsageSettings.autodownloadInBackground
-        }
+        let enablePreload = context.sharedContext.energyUsageSettingsSignal
+        |> map { $0.autodownloadInBackground }
         |> distinctUntilChanged
         
         if self.controlsHistoryPreload, case .chatList(groupId: .root) = self.location {

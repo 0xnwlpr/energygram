@@ -235,6 +235,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var statusBarHost: ApplicationStatusBarHost?
     private var dataImportSplash: LegacyDataImportSplash?
     private var memoryUsageOverlayView: UILabel?
+    private var memoryConsumptionTimer: Foundation.Timer?
+    private var memoryConsumptionMonitoringDisposable: Disposable?
     
     private let crashReportPromptDisposable = MetaDisposable()
     private var buildConfig: BuildConfig?
@@ -692,20 +694,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             return true
         }
         
-        var isDebugConfiguration = false
-        #if DEBUG
-        isDebugConfiguration = true
-        #endif
-        
-        if Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" {
-            isDebugConfiguration = true
-        }
-        
-        if isDebugConfiguration || buildConfig.isInternalBuild {
-            LoggingSettings.defaultSettings = LoggingSettings(logToFile: true, logToConsole: false, redactSensitiveData: true)
-        } else {
-            LoggingSettings.defaultSettings = LoggingSettings(logToFile: false, logToConsole: false, redactSensitiveData: true)
-        }
+        LoggingSettings.defaultSettings = LoggingSettings(logToFile: false, logToConsole: false, redactSensitiveData: true)
         
         let isUITest = CommandLine.arguments.contains("--ui-test")
 
@@ -1737,6 +1726,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 
                 let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
                     Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+                    UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: "TelegramCacheIndexTimestamp_v2")
                     
                     task.setTaskCompleted(success: true)
                 })
@@ -1765,8 +1755,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let timestamp = Int(CFAbsoluteTimeGetCurrent())
-        let minReindexTimestamp = timestamp - 2 * 24 * 60 * 60
-        if let indexTimestamp = UserDefaults.standard.object(forKey: "TelegramCacheIndexTimestamp_v2") as? NSNumber, indexTimestamp.intValue >= minReindexTimestamp {
+        let minReindexTimestamp = timestamp - 14 * 24 * 60 * 60
+        let canReindexInForeground = (UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full) && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        if !canReindexInForeground {
+        } else if let indexTimestamp = UserDefaults.standard.object(forKey: "TelegramCacheIndexTimestamp_v2") as? NSNumber, indexTimestamp.intValue >= minReindexTimestamp {
         } else {
             UserDefaults.standard.set(timestamp as NSNumber, forKey: "TelegramCacheIndexTimestamp_v2")
             
@@ -1782,46 +1774,76 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         let _ = self.urlSession(identifier: "\(baseAppBundleId).backroundSession")
         
-        var previousReportedMemoryConsumption = 0
-        let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
-            let value = getMemoryConsumption()
-            if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
-                previousReportedMemoryConsumption = value
-                Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-                
-                if self.contextValue?.context.sharedContext.immediateExperimentalUISettings.crashOnMemoryPressure == true {
-                    let memoryUsageOverlayView: UILabel
-                    if let current = self.memoryUsageOverlayView {
-                        memoryUsageOverlayView = current
-                    } else {
-                        memoryUsageOverlayView = UILabel()
-                        if #available(iOS 13.0, *) {
-                            memoryUsageOverlayView.textColor = .label
-                        } else {
-                            memoryUsageOverlayView.textColor = .black
-                        }
-                        memoryUsageOverlayView.font = Font.regular(11.0)
-                        memoryUsageOverlayView.layer.zPosition = 1000.0
-                        self.memoryUsageOverlayView = memoryUsageOverlayView
-                        self.window?.addSubview(memoryUsageOverlayView)
-                        
-                        memoryUsageOverlayView.center = CGPoint(x: 5.0, y: 36.0)
-                    }
-                    
-                    memoryUsageOverlayView.text = "\(value / (1024 * 1024)) MB"
-                    memoryUsageOverlayView.sizeToFit()
-                } else {
-                    if let memoryUsageOverlayView = self.memoryUsageOverlayView {
-                        self.memoryUsageOverlayView = nil
-                        memoryUsageOverlayView.removeFromSuperview()
-                    }
+        self.memoryConsumptionMonitoringDisposable = (combineLatest(queue: .mainQueue(),
+            self.sharedContextPromise.get()
+            |> mapToSignal { sharedApplicationContext -> Signal<Bool, NoError> in
+                return sharedApplicationContext.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.experimentalUISettings]))
+                |> map { sharedData -> Bool in
+                    return (sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings).crashOnMemoryPressure
                 }
-                
-                if !buildConfig.isAppStoreBuild {
-                    if value >= 2000 * 1024 * 1024 {
+                |> distinctUntilChanged
+            },
+            self.isInForegroundPromise.get()
+        )).start(next: { [weak self] crashOnMemoryPressure, isInForeground in
+            guard let self else {
+                return
+            }
+            if crashOnMemoryPressure && isInForeground {
+                guard self.memoryConsumptionTimer == nil else {
+                    return
+                }
+                var previousReportedMemoryConsumption = 0
+                self.memoryConsumptionTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { [weak self] _ in
+                    guard let self else {
+                        return
+                    }
+                    let value = getMemoryConsumption()
+                    if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
+                        previousReportedMemoryConsumption = value
+                        Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
+                        
                         if self.contextValue?.context.sharedContext.immediateExperimentalUISettings.crashOnMemoryPressure == true {
+                            let memoryUsageOverlayView: UILabel
+                            if let current = self.memoryUsageOverlayView {
+                                memoryUsageOverlayView = current
+                            } else {
+                                memoryUsageOverlayView = UILabel()
+                                if #available(iOS 13.0, *) {
+                                    memoryUsageOverlayView.textColor = .label
+                                } else {
+                                    memoryUsageOverlayView.textColor = .black
+                                }
+                                memoryUsageOverlayView.font = Font.regular(11.0)
+                                memoryUsageOverlayView.layer.zPosition = 1000.0
+                                self.memoryUsageOverlayView = memoryUsageOverlayView
+                                self.window?.addSubview(memoryUsageOverlayView)
+                                
+                                memoryUsageOverlayView.center = CGPoint(x: 5.0, y: 36.0)
+                            }
+                            
+                            memoryUsageOverlayView.text = "\(value / (1024 * 1024)) MB"
+                            memoryUsageOverlayView.sizeToFit()
+                        } else {
+                            if let memoryUsageOverlayView = self.memoryUsageOverlayView {
+                                self.memoryUsageOverlayView = nil
+                                memoryUsageOverlayView.removeFromSuperview()
+                            }
+                        }
+                        
+                        if !buildConfig.isAppStoreBuild {
+                            if value >= 2000 * 1024 * 1024 {
+                                if self.contextValue?.context.sharedContext.immediateExperimentalUISettings.crashOnMemoryPressure == true {
+                                }
+                            }
                         }
                     }
+                })
+            } else {
+                self.memoryConsumptionTimer?.invalidate()
+                self.memoryConsumptionTimer = nil
+                if !crashOnMemoryPressure, let memoryUsageOverlayView = self.memoryUsageOverlayView {
+                    self.memoryUsageOverlayView = nil
+                    memoryUsageOverlayView.removeFromSuperview()
                 }
             }
         })

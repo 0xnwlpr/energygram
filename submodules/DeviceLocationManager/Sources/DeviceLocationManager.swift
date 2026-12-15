@@ -10,11 +10,13 @@ public enum DeviceLocationMode: Int32 {
 private final class DeviceLocationSubscriber {
     let id: Int32
     let mode: DeviceLocationMode
+    let needsHeading: Bool
     let update: (CLLocation, Double?) -> Void
     
-    init(id: Int32, mode: DeviceLocationMode, update: @escaping (CLLocation, Double?) -> Void) {
+    init(id: Int32, mode: DeviceLocationMode, needsHeading: Bool, update: @escaping (CLLocation, Double?) -> Void) {
         self.id = id
         self.mode = mode
+        self.needsHeading = needsHeading
         self.update = update
     }
 }
@@ -42,6 +44,7 @@ public final class DeviceLocationManager: NSObject {
     
     private var currentLocation: CLLocation?
     private var currentHeading: CLHeading?
+    private var isUpdatingHeading = false
     
     public init(queue: Queue, log: ((String) -> Void)? = nil) {
         assert(queue.isCurrent())
@@ -57,21 +60,21 @@ public final class DeviceLocationManager: NSObject {
         self.manager.distanceFilter = kCLDistanceFilterNone
         self.manager.activityType = .other
         self.manager.pausesLocationUpdatesAutomatically = false
-        self.manager.headingFilter = 2.0
+        self.manager.headingFilter = 5.0
         if #available(iOS 11.0, *) {
             self.manager.showsBackgroundLocationIndicator = true
         }
     }
     
-    public func push(mode: DeviceLocationMode, updated: @escaping (CLLocation, Double?) -> Void) -> Disposable {
+    public func push(mode: DeviceLocationMode, needsHeading: Bool = false, updated: @escaping (CLLocation, Double?) -> Void) -> Disposable {
         assert(self.queue.isCurrent())
         
         let id = self.nextSubscriberId
         self.nextSubscriberId += 1
-        self.subscribers.append(DeviceLocationSubscriber(id: id, mode: mode, update: updated))
+        self.subscribers.append(DeviceLocationSubscriber(id: id, mode: mode, needsHeading: needsHeading, update: updated))
         
         if let currentLocation = self.currentLocation {
-            updated(currentLocation, self.currentHeading?.magneticHeading)
+            updated(currentLocation, self.currentHeading?.effectiveHeading)
         }
         
         self.updateTopMode()
@@ -107,8 +110,14 @@ public final class DeviceLocationManager: NSObject {
                 switch topMode {
                 case .preciseForeground:
                     self.manager.allowsBackgroundLocationUpdates = false
+                    self.manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+                    self.manager.distanceFilter = 5.0
+                    self.manager.pausesLocationUpdatesAutomatically = true
                 case .preciseAlways:
                     self.manager.allowsBackgroundLocationUpdates = true
+                    self.manager.desiredAccuracy = ProcessInfo.processInfo.isLowPowerModeEnabled ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters
+                    self.manager.distanceFilter = 15.0
+                    self.manager.pausesLocationUpdatesAutomatically = true
                 }
                 
                 if previousTopMode == nil {
@@ -118,12 +127,23 @@ public final class DeviceLocationManager: NSObject {
                     }
 
                     self.manager.startUpdatingLocation()
-                    self.manager.startUpdatingHeading()
                 }
             } else {
                 self.currentLocation = nil
+                self.currentHeading = nil
                 self.manager.stopUpdatingLocation()
                 self.log?("stopped")
+            }
+        }
+        
+        let shouldUpdateHeading = self.currentTopMode != nil && self.subscribers.contains(where: { $0.needsHeading })
+        if shouldUpdateHeading != self.isUpdatingHeading {
+            self.isUpdatingHeading = shouldUpdateHeading
+            if shouldUpdateHeading {
+                self.manager.startUpdatingHeading()
+            } else {
+                self.manager.stopUpdatingHeading()
+                self.currentHeading = nil
             }
         }
     }

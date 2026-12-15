@@ -321,7 +321,15 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return self._automaticMediaDownloadSettings.get()
     }
     
-    public private(set) var energyUsageSettings: EnergyUsageSettings
+    public private(set) var energyUsageSettings: EnergyUsageSettings {
+        didSet {
+            self._energyUsageSettings.set(self.energyUsageSettings)
+        }
+    }
+    private let _energyUsageSettings: ValuePromise<EnergyUsageSettings>
+    public var energyUsageSettingsSignal: Signal<EnergyUsageSettings, NoError> {
+        return self._energyUsageSettings.get()
+    }
     
     public let currentAutodownloadSettings: Atomic<AutodownloadSettings>
     private let _autodownloadSettings = Promise<AutodownloadSettings>()
@@ -442,6 +450,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         } else {
             self.energyUsageSettings = self.currentAutomaticMediaDownloadSettings.energyUsageSettings
         }
+        self._energyUsageSettings = ValuePromise(self.energyUsageSettings, ignoreRepeated: true)
         
         let presentationData: Signal<PresentationData, NoError> = .single(initialPresentationDataAndSettings.presentationData)
         |> then(
