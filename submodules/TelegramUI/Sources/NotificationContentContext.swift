@@ -242,8 +242,14 @@ public final class NotificationViewControllerImpl {
                 if let imageReference = accountAndImage.1 {
                     strongSelf.imageNode.setSignal(chatMessagePhoto(postbox: accountAndImage.0.postbox, userLocation: .other, photoReference: imageReference))
                     
-                    accountAndImage.0.network.shouldExplicitelyKeepWorkerConnections.set(.single(true))
-                    strongSelf.fetchedDisposable.set(standaloneChatMessagePhotoInteractiveFetched(account: accountAndImage.0, userLocation: .other, photoReference: imageReference).startStrict())
+                    let network = accountAndImage.0.network
+                    network.shouldExplicitelyKeepWorkerConnections.set(.single(true))
+                    strongSelf.fetchedDisposable.set((standaloneChatMessagePhotoInteractiveFetched(account: accountAndImage.0, userLocation: .other, photoReference: imageReference)
+                    |> afterDisposed {
+                        // Energygram: the keep flag used to stay set for the rest of the extension
+                        // process's life; release it when the fetch ends or is abandoned.
+                        network.shouldExplicitelyKeepWorkerConnections.set(.single(false))
+                    }).startStrict())
                 }
             }))
         } else if let file = media as? TelegramMediaFile, let dimensions = file.dimensions {
@@ -320,8 +326,12 @@ public final class NotificationViewControllerImpl {
                         animatedStickerNode.setup(source: AnimatedStickerResourceSource(account: accountAndImage.0, resource: fileReference.media.resource, isVideo: file.isVideoSticker), width: Int(fittedDimensions.width), height: Int(fittedDimensions.height), playbackMode: .loop, mode: .direct(cachePathPrefix: nil))
                         animatedStickerNode.visibility = true
                         
-                        accountAndImage.0.network.shouldExplicitelyKeepWorkerConnections.set(.single(true))
-                        strongSelf.fetchedDisposable.set(freeMediaFileInteractiveFetched(account: accountAndImage.0, userLocation: .other, fileReference: fileReference).startStrict())
+                        let network = accountAndImage.0.network
+                        network.shouldExplicitelyKeepWorkerConnections.set(.single(true))
+                        strongSelf.fetchedDisposable.set((freeMediaFileInteractiveFetched(account: accountAndImage.0, userLocation: .other, fileReference: fileReference)
+                        |> afterDisposed {
+                            network.shouldExplicitelyKeepWorkerConnections.set(.single(false))
+                        }).startStrict())
                     } else if file.isSticker {
                         if let animatedStickerNode = strongSelf.animatedStickerNode {
                             animatedStickerNode.removeFromSupernode()
@@ -331,8 +341,12 @@ public final class NotificationViewControllerImpl {
                         
                         strongSelf.imageNode.setSignal(chatMessageSticker(account: accountAndImage.0, userLocation: .other, file: file, small: false))
                         
-                        accountAndImage.0.network.shouldExplicitelyKeepWorkerConnections.set(.single(true))
-                        strongSelf.fetchedDisposable.set(freeMediaFileInteractiveFetched(account: accountAndImage.0, userLocation: .other, fileReference: fileReference).startStrict())
+                        let network = accountAndImage.0.network
+                        network.shouldExplicitelyKeepWorkerConnections.set(.single(true))
+                        strongSelf.fetchedDisposable.set((freeMediaFileInteractiveFetched(account: accountAndImage.0, userLocation: .other, fileReference: fileReference)
+                        |> afterDisposed {
+                            network.shouldExplicitelyKeepWorkerConnections.set(.single(false))
+                        }).startStrict())
                     }
                 }
             }))
