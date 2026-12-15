@@ -163,3 +163,9 @@ if view.superview == nil {
 - `errSecInternalComponent` при codesign = нет keychain с identity в search list или ключ без partition-list ACL.
 - OTA-публикация: `python3 build-input/ota/sign_and_publish.py <ipa> <name>` (per-target: `--target me`/`--target dima`); Caddy на ipa.lightperson.me из `build-input/ota/`.
 - Релиз-ноутсы: `python3 build-input/ota/release_notes.py` генерит HTML из коммитов с `last_shipped_commit` (state.json), `--mark` — только после реальной отправки. Длинные ноутсы в бота: `python3 build-input/ota/send_notes.py <file>` (чанкер под 4096).
+
+## Energygram operational lessons (test-validation era)
+
+- **Артефакт release IPA**: `bazel-bin` symlink в корне репо может отсутствовать — копировать напрямую из `$(python3 -c 'import glob; print(glob.glob("/Users/dev/Library/Caches/bazel/_bazel_dev/*/execroot/_main/bazel-out/ios_arm64-opt-ios-arm64-min15.0-ST-*/bin/Telegram/Telegram.ipa")[0])')`. Перед `cp` снять read-only с прошлой копии: `chmod u+w build-input/Energygram-release-arm64.ipa` (артефакты bazel read-only, cp молча падает — и тогда публикуется СТАРЫЙ билд; проверять размер/дату после копии!).
+- **Диск — главный лимитер**: bazel output-tree держит по ~12-18 ГБ на конфигурацию (ios_arm64-dbg, ios_arm64-opt, ios_sim_arm64-dbg). Неиспользуемые конфигурации можно удалять хирургически (chmod -R u+w перед rm — bazel делает артефакты read-only), инкрементальность остальных не страдает.
+- **Unit-тесты**: раннеры запинены на os_version установленного симулятора (27.2, коммит 8870419328). Прогоны: TelegramVoip 30/30, MediaPlayer 28/28, Postbox 546/546 — все зелёные на 16.12.2026. Тесты реально ловят регрессии оптимизаций (см. wave-5e в docs/energygram-battery-drain.md) — прогонять затронутые модули перед каждым релизом.
