@@ -392,6 +392,7 @@ public final class IpcGroupCallBufferAppContext {
     }
 
     private var framePollTimer: SwiftSignalKit.Timer?
+    private var lastReadFrameCounter: Int32 = -1
     private var mappedFile: MappedFile?
 
     private var callActiveInfoTimer: SwiftSignalKit.Timer?
@@ -422,10 +423,20 @@ public final class IpcGroupCallBufferAppContext {
                 return
             }
 
+            // Energygram: skip deserialization entirely when the writer has not produced a new frame —
+            // this used to allocate a CVPixelBuffer and copy ~4.4 MB of planes 30 times a second even
+            // for a static screen.
+            var frameCounterValue: Int32 = 0
+            mappedFile.read(at: 4 ..< 8, to: &frameCounterValue)
+            if frameCounterValue == strongSelf.lastReadFrameCounter {
+                return
+            }
+            strongSelf.lastReadFrameCounter = frameCounterValue
+
             var orientationValue: Int32 = 0
             mappedFile.read(at: 0 ..< 4, to: &orientationValue)
             let orientation = CGImagePropertyOrientation(rawValue: UInt32(bitPattern: orientationValue)) ?? .up
-            let data = Data(bytesNoCopy: mappedFile.memory.advanced(by: 4), count: mappedFile.size - 4, deallocator: .none)
+            let data = Data(bytesNoCopy: mappedFile.memory.advanced(by: 8), count: mappedFile.size - 8, deallocator: .none)
             if let frame = deserializePixelBuffer(data: data) {
                 strongSelf.framesPipe.putNext((frame, orientation))
             }
@@ -529,6 +540,7 @@ public final class IpcGroupCallBufferBroadcastContext {
     }
 
     private var mappedFile: MappedFile?
+    private var writtenFrameCounter: Int32 = 0
     private var currentId: UInt32?
     private var audioClient: NamedPipeWriter?
 
@@ -629,11 +641,14 @@ public final class IpcGroupCallBufferBroadcastContext {
     }
 
     public func setCurrentFrame(data: Data, orientation: CGImagePropertyOrientation) {
-        if let mappedFile = self.mappedFile, mappedFile.size >= data.count {
+        if let mappedFile = self.mappedFile, mappedFile.size >= data.count + 8 {
+            self.writtenFrameCounter &+= 1
             let _ = data.withUnsafeBytes { bytes in
                 var orientationValue = Int32(bitPattern: orientation.rawValue)
                 memmove(mappedFile.memory, &orientationValue, 4)
-                memcpy(mappedFile.memory.advanced(by: 4), bytes.baseAddress!, data.count)
+                var frameCounterValue = self.writtenFrameCounter
+                memmove(mappedFile.memory.advanced(by: 4), &frameCounterValue, 4)
+                memcpy(mappedFile.memory.advanced(by: 8), bytes.baseAddress!, data.count)
             }
         }
     }
