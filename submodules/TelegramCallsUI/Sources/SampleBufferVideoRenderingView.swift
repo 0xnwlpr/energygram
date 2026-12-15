@@ -91,6 +91,11 @@ final class SampleBufferVideoRenderingView: UIView, VideoRenderingView {
 
     private var disposable: Disposable?
 
+    // Energygram: NV12 pixel buffer pool for the I420 path — a fresh IOSurface-backed
+    // CVPixelBuffer used to be allocated for every frame.
+    private var pixelBufferPool: CVPixelBufferPool?
+    private var pixelBufferPoolSize: (width: Int, height: Int)?
+
     init(input: Signal<OngoingGroupCallContext.VideoFrameData, NoError>) {
         super.init(frame: CGRect())
 
@@ -142,19 +147,36 @@ final class SampleBufferVideoRenderingView: UIView, VideoRenderingView {
                     self.sampleBufferLayer.enqueue(sampleBuffer)
                 }
             case let .i420(buffer):
-                let ioSurfaceProperties = NSMutableDictionary()
-                let options = NSMutableDictionary()
-                options.setObject(ioSurfaceProperties, forKey: kCVPixelBufferIOSurfacePropertiesKey as NSString)
+                if self.pixelBufferPool == nil || self.pixelBufferPoolSize?.width != buffer.width || self.pixelBufferPoolSize?.height != buffer.height {
+                    self.pixelBufferPool = nil
+                    self.pixelBufferPoolSize = nil
+
+                    let poolAttributes: [String: Any] = [
+                        kCVPixelBufferPoolMinimumBufferCountKey as String: 3 as NSNumber
+                    ]
+                    let bufferAttributes: [String: Any] = [
+                        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange as NSNumber,
+                        kCVPixelBufferWidthKey as String: buffer.width as NSNumber,
+                        kCVPixelBufferHeightKey as String: buffer.height as NSNumber,
+                        kCVPixelBufferIOSurfacePropertiesKey as String: [:] as NSDictionary
+                    ]
+                    var pool: CVPixelBufferPool?
+                    if CVPixelBufferPoolCreate(nil, poolAttributes as CFDictionary, bufferAttributes as CFDictionary, &pool) == kCVReturnSuccess {
+                        self.pixelBufferPool = pool
+                        self.pixelBufferPoolSize = (buffer.width, buffer.height)
+                    }
+                }
 
                 var pixelBuffer: CVPixelBuffer?
-                CVPixelBufferCreate(
-                    kCFAllocatorDefault,
-                    buffer.width,
-                    buffer.height,
-                    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                    options,
-                    &pixelBuffer
-                )
+                if let pool = self.pixelBufferPool {
+                    let auxAttributes: [String: Any] = [kCVPixelBufferPoolAllocationThresholdKey as String: 5 as NSNumber]
+                    let result = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, auxAttributes as CFDictionary, &pixelBuffer)
+                    if result == kCVReturnWouldExceedAllocationThreshold {
+                        // The display layer is holding onto more frames than the threshold; dropping
+                        // one frame is cheaper than unbounded allocation.
+                        return
+                    }
+                }
 
                 if let pixelBuffer = pixelBuffer {
                     if copyI420BufferToNV12Buffer(buffer: buffer, pixelBuffer: pixelBuffer) {
