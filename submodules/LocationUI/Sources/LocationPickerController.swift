@@ -393,6 +393,16 @@ public final class LocationPickerController: ViewController, AttachmentContainab
         self.navigationBar?.passthroughTouches = false
     }
     
+    override public func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        self.controllerNode.setHeadingUpdatesActive(true)
+    }
+
+    override public func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        self.controllerNode.setHeadingUpdatesActive(false)
+    }
+
     override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
     

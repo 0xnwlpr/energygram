@@ -827,14 +827,30 @@ final class LocationViewControllerNode: ViewControllerTracingNode, CLLocationMan
             }
         }
         
-        self.locationManager.manager.startUpdatingHeading()
         self.locationManager.manager.delegate = self
     }
-    
+
+    // Energygram: same visibility gating as the picker — the magnetometer no longer runs while
+    // the viewer is covered.
+    private var headingUpdatesActive = false
+    func setHeadingUpdatesActive(_ active: Bool) {
+        if active == self.headingUpdatesActive {
+            return
+        }
+        self.headingUpdatesActive = active
+        if active {
+            self.locationManager.manager.startUpdatingHeading()
+        } else {
+            self.locationManager.manager.stopUpdatingHeading()
+        }
+    }
+
     deinit {
         self.disposable?.dispose()
         self.travelDisposables.dispose()
-        self.locationManager.manager.stopUpdatingHeading()
+        if self.headingUpdatesActive {
+            self.locationManager.manager.stopUpdatingHeading()
+        }
     }
     
     override func didLoad() {

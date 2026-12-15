@@ -1077,15 +1077,32 @@ final class LocationPickerControllerNode: ViewControllerTracingNode, CLLocationM
             }
         }
         
-        self.locationManager.manager.startUpdatingHeading()
         self.locationManager.manager.delegate = self
     }
-    
+
+    // Energygram: heading updates drive the magnetometer fusion pipeline; they used to run from
+    // init until deinit even while the picker was covered by other screens. The controller now
+    // gates them on its visibility.
+    private var headingUpdatesActive = false
+    func setHeadingUpdatesActive(_ active: Bool) {
+        if active == self.headingUpdatesActive {
+            return
+        }
+        self.headingUpdatesActive = active
+        if active {
+            self.locationManager.manager.startUpdatingHeading()
+        } else {
+            self.locationManager.manager.stopUpdatingHeading()
+        }
+    }
+
     deinit {
         self.disposable?.dispose()
         self.geocodingDisposable.dispose()
-        
-        self.locationManager.manager.stopUpdatingHeading()
+
+        if self.headingUpdatesActive {
+            self.locationManager.manager.stopUpdatingHeading()
+        }
     }
         
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {

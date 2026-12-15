@@ -537,9 +537,15 @@ public final class LocationViewController: ViewController {
         self.controllerNode.containerLayoutUpdated(layout, navigationHeight: self.navigationLayout(layout: layout).navigationFrame.maxY, transition: transition)
     }
             
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        self.controllerNode.setHeadingUpdatesActive(true)
+    }
+
     private var didDismiss = false
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        self.controllerNode.setHeadingUpdatesActive(false)
         if !self.didDismiss {
             self.didDismiss = true
             self.dismissed()
