@@ -225,3 +225,13 @@ ENOSPC, release3 едва добрался до конца (105 МБ остав�
 simulator trees сохранены, инкрементальность не пострадала). Также выяснено: `bazel-bin` symlink
 в корне репо отсутствует — артефакты копировать напрямую из
 `bazel-out/ios_arm64-opt-ios-arm64-min15.0-ST-*/bin/Telegram/Telegram.ipa`.
+
+### GroupCallBroadcastVideoOutput: 60 Гц таймеры на endpoint — examined, не трогаем
+
+Каждый видео-endpoint broadcast-listener держит DispatchSourceTimer 60 Гц (leeway 1 мс) на своей
+serial queue. Анализ: endpoint'ы живут только пока тайл реально запрошен/виден (retire при уходе
+с экрана и на stop — жизненный цикл корректен); тик при отсутствии активного play или уже показанном
+кадре — дешёвый early-out (dedup по frame.index); реальный выигрыш — exact-scheduling вместо поллинга
+или coalescing leeway — это перепроектирование testbench-validated архитектуры автора форка с риском
+регрессий в playback-латентности при выигрыше 1-2% CPU только во время активного просмотра.
+Кандидат для device-замеров, не для статического вмешательства.
