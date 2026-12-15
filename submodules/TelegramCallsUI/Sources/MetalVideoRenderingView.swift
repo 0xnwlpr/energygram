@@ -512,6 +512,8 @@ final class MetalVideoRenderingView: UIView, VideoRenderingView {
             if self.isEnabled {
                 self.needsRedraw = true
             }
+
+            self.renderingContext?.updateDisplayLinkState()
         }
     }
     
@@ -607,19 +609,49 @@ class MetalVideoRenderingContext {
         self.displayLink?.isPaused = false
     }
 
+    private var isVisibleExternally = true
+
     func updateVisibility(isVisible: Bool) {
-        self.displayLink?.isPaused = !isVisible
+        if self.isVisibleExternally != isVisible {
+            self.isVisibleExternally = isVisible
+            self.updateDisplayLinkState()
+        }
+    }
+
+    fileprivate func updateDisplayLinkState() {
+        var anyEnabled = false
+        for viewReference in self.viewReferences.copyItems() {
+            if let view = viewReference.view, view.isEnabled {
+                anyEnabled = true
+                break
+            }
+        }
+        self.displayLink?.isPaused = !(anyEnabled && self.isVisibleExternally)
     }
 
     fileprivate func add(view: MetalVideoRenderingView) -> Int {
-        return self.viewReferences.add(ViewReference(view: view))
+        let index = self.viewReferences.add(ViewReference(view: view))
+        self.updateDisplayLinkState()
+        return index
     }
 
     fileprivate func remove(index: Int) {
         self.viewReferences.remove(index)
+        self.updateDisplayLinkState()
     }
 
     private func redraw() {
+        var anyNeedsRedraw = false
+        for viewReference in self.viewReferences.copyItems() {
+            if let videoView = viewReference.view, videoView.needsRedraw {
+                anyNeedsRedraw = true
+                break
+            }
+        }
+        if !anyNeedsRedraw {
+            return
+        }
+
         guard let commandBuffer = self.commandQueue.makeCommandBuffer() else {
             return
         }
