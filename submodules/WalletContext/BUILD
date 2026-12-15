@@ -35,7 +35,7 @@ swift_library(
 ios_test_runner(
     name = "WalletCardStickersTestRunner",
     device_type = "iPhone 17",
-    os_version = "26.5",
+    os_version = "27.2",
 )
 
 ios_unit_test(

@@ -18,14 +18,14 @@ ios_test_runner(
     name = "HarnessTestRunner",
     pre_action = ":UninstallHarnessFromTestSims",
     device_type = "iPhone 17",
-    os_version = "26.5",
+    os_version = "27.2",
 )
 
 # Hostless tests install no harness, so they clear nothing: on the shared simulator that would end a hosted run.
 ios_test_runner(
     name = "HarnessHostlessTestRunner",
     device_type = "iPhone 17",
-    os_version = "26.5",
+    os_version = "27.2",
 )
 
 # Tier 2 runs on the OS the harness is hand-driven on (K1 is iPhone 18 Pro / iOS 27.0), so a

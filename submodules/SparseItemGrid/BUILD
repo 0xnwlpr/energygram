@@ -101,7 +101,7 @@ ios_test_runner(
     name = "SparseItemGridTestRunner",
     pre_action = ":UninstallSparseItemGridTestHost",
     device_type = "iPhone 17",
-    os_version = "26.5",
+    os_version = "27.2",
 )
 
 ios_unit_test(

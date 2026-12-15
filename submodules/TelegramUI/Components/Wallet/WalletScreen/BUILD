@@ -69,7 +69,7 @@ swift_library(
     srcs = ["Sources/WalletStickerPlacement.swift", "//submodules/TelegramUI/Components/Wallet/WalletGiftStickerMediaComponent:Sources/WalletGiftStickerCutout.swift", "Tests/WalletStickerPlacementTests.swift", "//submodules/TelegramUI/Components/Wallet/WalletCardComponent:Sources/WalletStickerAnimation.swift"],
     deps = ["//submodules/WalletContext"],
 )
-ios_test_runner(name = "WalletStickerPlacementTestRunner", device_type = "iPhone 17", os_version = "26.5")
+ios_test_runner(name = "WalletStickerPlacementTestRunner", device_type = "iPhone 17", os_version = "27.2")
 ios_unit_test(
     name = "WalletStickerPlacementTests",
     minimum_os_version = "15.0",
