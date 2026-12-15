@@ -135,6 +135,14 @@
 | Widget extension, Share, Siri intents, message-widget runtime (QuickJS, CPU quotas, eviction) | Уже качественно оптимизированы апстримом — verified clean |
 | ADM shared device (ВVoiceProcessing) | By design — shared между call и broadcast children |
 
+
+### Остатки hygiene-списка (проанализировано и снято)
+
+- Звёзды-частицы в эмодзи-статусе (CAEmitter, 8 particles/s, lifetime 2с): ~16 крошечных спрайтов на render-server, стоят только когда видимы — мизер, не трогаем.
+- Typing-индикатор: асинхронный redraw ноды 24×16 на каждый кадр до 120 Гц. Абсолютная стоимость мала против видимой деградации плавности — снято как UX-tradeoff.
+- MultipartFetch V1 (sleep-loops, 16 KiB parts): перед инвестициями нужно подтвердить, что V1-путь вообще Reachable — продакшн-загрузки идут через FetchV2; `fetchCloudMediaLocation` в State/Fetch.swift выглядит как legacy. Открытый вопрос для следующего раунда.
+- Story loading shimmer, InstantPage web-embeds: низкий приоритет, требуют аккуратного UI-тестирования.
+
 ### Открытые вопросы для device-фазы (не слепые правки)
 
 - AdaptedCallVideoSource gating без потребителей (P1, нужен живой звонок для верификации consumer-chain)
