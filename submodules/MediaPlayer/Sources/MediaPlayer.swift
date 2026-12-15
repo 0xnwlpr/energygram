@@ -143,6 +143,7 @@ private final class MediaPlayerContext {
     
     private var tickTimer: SwiftSignalKit.Timer?
     private var fadeTimer: SwiftSignalKit.Timer?
+    private var pausedRendererStopTimer: SwiftSignalKit.Timer?
     
     private var lastStatusUpdateTimestamp: Double?
     private let playerStatus: Promise<MediaPlayerStatus>
@@ -289,6 +290,7 @@ private final class MediaPlayerContext {
 
         self.fadeTimer?.invalidate()
         self.tickTimer?.invalidate()
+        self.pausedRendererStopTimer?.invalidate()
 
         for observer in self.applicationStateObservers {
             NotificationCenter.default.removeObserver(observer)
