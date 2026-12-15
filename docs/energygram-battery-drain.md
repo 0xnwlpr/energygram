@@ -148,3 +148,26 @@
 - AdaptedCallVideoSource gating без потребителей (P1, нужен живой звонок для верификации consumer-chain)
 - PiP/screencast scaling paths (P2, то же)
 - Групповые видеоканалы по видимому диапазону (P1 для больших звонков, продуктовое решение + device-тест)
+
+## Четвёртый раунд — выжимка после шипинга (release 89.9 МБ зашиплен обоим 16.12)
+
+### Исправлено после сборки
+
+| # | Проблема | Коммит |
+|---|----------|--------|
+| 5m | Минимизированный веб-апп держал акселерометр/гироскоп/device-motion включёнными — sensor fusion работал всё время в minimized-strip. Теперь hardware-апдейты суспендятся на минимизации и резюмятся с исходными refresh-rate при развороте | bd5aa7d62d |
+
+### Проверено и подтверждено чистым (static analysis исчерпан)
+
+- LegacyComponents: POPAnimator паузит свой display link при пустом списке анимаций; TGProxyWindow/spinner — ленивые и bounded.
+- MTProto: ping/pong — протокольные, keepalive по tdlib-каденсу для presence; Rust engine дефолтен.
+- Postbox: нет repeat-таймеров вообще.
+- Таймеры горячих путей (fade 40 Гц, mic-level 20 Гц, seek 10 Гц, countdown 2 Гц) — все bounded по времени жизни UI.
+
+### Что осталось (требует устройства или продуктового решения)
+
+1. AdaptedCallVideoSource gating без потребителей — верификация consumer-chain на живом звонке.
+2. Видеоканалы групп-звонков по видимому диапазону — UX-tradeoff (позднее появление видео при скролле), нужен device-тест.
+3. PiP/screencast scaling paths.
+4. Замеры Instruments Energy Log на реальном устройстве для приоритизации дальнейшей работы.
+
