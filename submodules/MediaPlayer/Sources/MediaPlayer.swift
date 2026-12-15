@@ -153,7 +153,10 @@ private final class MediaPlayerContext {
     fileprivate var actionAtEnd: MediaPlayerActionAtEnd = .stop
     
     private var stoppedAtEnd = false
-    
+
+    private var pausedForBackground = false
+    private var applicationStateObservers: [NSObjectProtocol] = []
+
     init(queue: Queue, audioSessionManager: ManagedAudioSession, playerStatus: Promise<MediaPlayerStatus>, audioLevelPipe: ValuePipe<Float>, audioFeatureTap: MediaPlayerAudioFeatureTap, postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, resourceReference: MediaResourceReference, tempFilePath: String?, limitedFileRange: Range<Int64>?, streamable: MediaPlayerStreaming, video: Bool, preferSoftwareDecoding: Bool, playAutomatically: Bool, enableSound: Bool, baseRate: Double, fetchAutomatically: Bool, playAndRecord: Bool, soundMuted: Bool, ambient: Bool, mixWithOthers: Bool, keepAudioSessionWhilePaused: Bool, continuePlayingWithoutSoundOnLostAudioSession: Bool, storeAfterDownload: (() -> Void)? = nil, isAudioVideoMessage: Bool) {
         assert(queue.isCurrent())
         
@@ -217,6 +220,37 @@ private final class MediaPlayerContext {
             }
         }
         
+        if video {
+            self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
+                queue.async {
+                    guard let strongSelf = self, !strongSelf.enableSound || strongSelf.continuePlayingWithoutSoundOnLostAudioSession else {
+                        return
+                    }
+                    switch strongSelf.state {
+                    case .playing:
+                        strongSelf.pausedForBackground = true
+                        strongSelf.pause(lostAudioSession: false)
+                    case let .seeking(_, _, _, _, action, _):
+                        if case .play = action {
+                            strongSelf.pausedForBackground = true
+                            strongSelf.pause(lostAudioSession: false)
+                        }
+                    default:
+                        break
+                    }
+                }
+            }))
+            self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil, using: { [weak self] _ in
+                queue.async {
+                    guard let strongSelf = self, strongSelf.pausedForBackground else {
+                        return
+                    }
+                    strongSelf.pausedForBackground = false
+                    strongSelf.play()
+                }
+            }))
+        }
+
         self.videoRenderer.takeFrameAndQueue = (queue, { [weak self] in
             assert(queue.isCurrent())
             
@@ -252,10 +286,15 @@ private final class MediaPlayerContext {
     
     deinit {
         assert(self.queue.isCurrent())
-        
+
         self.fadeTimer?.invalidate()
         self.tickTimer?.invalidate()
-        
+
+        for observer in self.applicationStateObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        self.applicationStateObservers.removeAll()
+
         if case let .seeking(_, _, _, disposable, _, _) = self.state {
             disposable.dispose()
         }

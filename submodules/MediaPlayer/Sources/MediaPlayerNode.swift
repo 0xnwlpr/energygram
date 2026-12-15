@@ -166,8 +166,11 @@ public final class MediaPlayerNode: ASDisplayNode {
                     switch status {
                         case let .delay(delay):
                             strongSelf.timer = SwiftSignalKit.Timer( timeout: delay, repeat: true, completion: {
-                                if let strongSelf = self, let videoLayer = strongSelf.videoLayer, let (_, requestFrames, _, _) = strongSelf.state, requestFrames, (strongSelf.videoInHierarchy || strongSelf.canPlaybackWithoutHierarchy) {
-                                    if videoLayer.isReadyForMoreMediaData {
+                                if let strongSelf = self, let videoLayer = strongSelf.videoLayer, let (timebase, requestFrames, _, _) = strongSelf.state, requestFrames, (strongSelf.videoInHierarchy || strongSelf.canPlaybackWithoutHierarchy) {
+                                    if CMTimebaseGetRate(timebase) == 0.0 {
+                                        strongSelf.timer?.invalidate()
+                                        strongSelf.timer = nil
+                                    } else if videoLayer.isReadyForMoreMediaData {
                                         strongSelf.timer?.invalidate()
                                         strongSelf.timer = nil
                                         strongSelf.startPolling()

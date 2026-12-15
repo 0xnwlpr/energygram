@@ -367,7 +367,11 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         }
         self.updateTimerIsFast = isFast
         self.updateTimer?.invalidate()
-        self.updateTimer = Foundation.Timer.scheduledTimer(withTimeInterval: isFast ? 1.0 / 60.0 : 1.0 / 5.0, repeats: true, block: { [weak self] _ in
+        // Energygram: the heartbeat reconciles renderer starvation backoff (whose own granularity
+        // starts at 1/60 s but adapts exponentially) and status emission (already throttled to
+        // 10 Hz in emitStatus), so 20 Hz while playing loses no precision. While idle the clock
+        // does not advance and parts/buffering progress is event-driven, so 1 Hz is enough.
+        self.updateTimer = Foundation.Timer.scheduledTimer(withTimeInterval: isFast ? 1.0 / 20.0 : 1.0, repeats: true, block: { [weak self] _ in
             guard let self else {
                 return
             }
