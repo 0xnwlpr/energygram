@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import AVFoundation
 import TelegramCore
 import TelegramAudio
@@ -262,6 +263,9 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
     private var audioSessionDisposable: Disposable?
     private var hasAudioSession: Bool = false
 
+    private var applicationStateObservers: [NSObjectProtocol] = []
+    private var pausedForBackground = false
+
     public init(
         params: MediaDataReaderParams,
         audioSessionManager: ManagedAudioSession,
@@ -336,9 +340,39 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         } else {
             self.renderSynchronizer.addRenderer(self.videoRenderer)
         }
+
+        if video {
+            // Energygram: unlike the legacy MediaPlayer this player otherwise never stops in the
+            // background when there is no audio session to lose — a muted video, an ambient one or a
+            // video without an audio track keeps its clock running and the sample-buffer display layer
+            // pulling decoded frames for the whole background grace period. Mirror the legacy player's
+            // pausedForBackground exactly; sound-enabled videos with an audio track are already paused
+            // by the session's deactivate closure.
+            self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
+                Queue.mainQueue().async {
+                    guard let self, self.isPlaying, self.continuePlayingWithoutSoundOnLostAudioSession || !self.isSoundEnabled || !self.hasSound else {
+                        return
+                    }
+                    self.pausedForBackground = true
+                    self.pause()
+                }
+            }))
+            self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil, using: { [weak self] _ in
+                Queue.mainQueue().async {
+                    guard let self, self.pausedForBackground else {
+                        return
+                    }
+                    self.pausedForBackground = false
+                    self.play()
+                }
+            }))
+        }
     }
-    
+
     deinit {
+        for observer in self.applicationStateObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.partsStateDisposable?.dispose()
         self.updateTimer?.invalidate()
         self.audioSessionDisposable?.dispose()
