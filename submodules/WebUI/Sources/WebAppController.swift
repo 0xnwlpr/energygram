@@ -513,6 +513,9 @@ public final class WebAppController: ViewController, AttachmentContainable {
             if self.motionManager.isGyroActive {
                 self.motionManager.stopGyroUpdates()
             }
+            if self.motionManager.isDeviceMotionActive {
+                self.motionManager.stopDeviceMotionUpdates()
+            }
         }
         
         override func didLoad() {
