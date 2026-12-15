@@ -396,37 +396,44 @@ public final class SubcodecMultiAnimationRendererImpl: MultiAnimationRenderer {
     private var surfaceGroups: [SizeKey: SurfaceGroup] = [:]
     private var frameSkip: Int
     private var displayTimer: Foundation.Timer?
+    private var pausedForBackground = false
+    private var applicationStateObservers: [NSObjectProtocol] = []
 
     private(set) var isPlaying: Bool = false {
         didSet {
             if self.isPlaying != oldValue {
-                if self.isPlaying {
-                    if self.displayTimer == nil {
-                        final class TimerTarget: NSObject {
-                            private let f: () -> Void
-                            init(_ f: @escaping () -> Void) {
-                                self.f = f
-                            }
-                            @objc func timerEvent() {
-                                self.f()
-                            }
-                        }
-                        let frameInterval = Double(self.frameSkip) / 60.0
-                        let displayTimer = Foundation.Timer(timeInterval: frameInterval, target: TimerTarget { [weak self] in
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            strongSelf.animationTick(frameInterval: frameInterval)
-                        }, selector: #selector(TimerTarget.timerEvent), userInfo: nil, repeats: true)
-                        self.displayTimer = displayTimer
-                        RunLoop.main.add(displayTimer, forMode: .common)
+                self.updateDisplayTimer()
+            }
+        }
+    }
+
+    private func updateDisplayTimer() {
+        let shouldRun = self.isPlaying && !self.pausedForBackground
+        if shouldRun {
+            if self.displayTimer == nil {
+                final class TimerTarget: NSObject {
+                    private let f: () -> Void
+                    init(_ f: @escaping () -> Void) {
+                        self.f = f
                     }
-                } else {
-                    if let displayTimer = self.displayTimer {
-                        self.displayTimer = nil
-                        displayTimer.invalidate()
+                    @objc func timerEvent() {
+                        self.f()
                     }
                 }
+                let frameInterval = Double(self.frameSkip) / 60.0
+                let displayTimer = Foundation.Timer(timeInterval: frameInterval, target: TimerTarget { [weak self] in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    strongSelf.animationTick(frameInterval: frameInterval)
+                }, selector: #selector(TimerTarget.timerEvent), userInfo: nil, repeats: true)
+                self.displayTimer = displayTimer
+                RunLoop.main.add(displayTimer, forMode: .common)
+            }
+        } else {
+            if let displayTimer = self.displayTimer {
+                self.displayTimer = nil
+                displayTimer.invalidate()
             }
         }
     }
@@ -436,6 +443,27 @@ public final class SubcodecMultiAnimationRendererImpl: MultiAnimationRenderer {
             self.frameSkip = 1
         } else {
             self.frameSkip = 2
+        }
+
+        self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.pausedForBackground = true
+            self.updateDisplayTimer()
+        }))
+        self.applicationStateObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.pausedForBackground = false
+            self.updateDisplayTimer()
+        }))
+    }
+
+    deinit {
+        for observer in self.applicationStateObservers {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
