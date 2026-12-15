@@ -1028,7 +1028,26 @@ private final class MediaPlayerContext {
                 }
             })
         }
-        
+
+        if case .paused = self.state, !self.keepAudioSessionWhilePaused {
+            if self.pausedRendererStopTimer == nil {
+                let pausedRendererStopTimer = SwiftSignalKit.Timer(timeout: 5.0, repeat: false, completion: { [weak self] in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    strongSelf.pausedRendererStopTimer = nil
+                    if case .paused = strongSelf.state, !strongSelf.keepAudioSessionWhilePaused {
+                        strongSelf.audioRenderer?.renderer.stop()
+                    }
+                }, queue: self.queue)
+                self.pausedRendererStopTimer = pausedRendererStopTimer
+                pausedRendererStopTimer.start()
+            }
+        } else {
+            self.pausedRendererStopTimer?.invalidate()
+            self.pausedRendererStopTimer = nil
+        }
+
         var statusTimestamp = CACurrentMediaTime()
         let playbackStatus: MediaPlayerPlaybackStatus
         var isPlaying = false
