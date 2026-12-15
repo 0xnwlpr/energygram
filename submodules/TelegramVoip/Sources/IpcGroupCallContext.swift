@@ -425,18 +425,29 @@ public final class IpcGroupCallBufferAppContext {
 
             // Energygram: skip deserialization entirely when the writer has not produced a new frame —
             // this used to allocate a CVPixelBuffer and copy ~4.4 MB of planes 30 times a second even
-            // for a static screen.
+            // for a static screen. The counter is a seqlock: odd means a copy is in progress (skip
+            // without consuming), even means committed — validated again after the payload read to
+            // catch a copy that overlapped with this one.
             var frameCounterValue: Int32 = 0
             mappedFile.read(at: 4 ..< 8, to: &frameCounterValue)
-            if frameCounterValue == strongSelf.lastReadFrameCounter {
+            if frameCounterValue == strongSelf.lastReadFrameCounter || frameCounterValue % 2 != 0 {
                 return
             }
-            strongSelf.lastReadFrameCounter = frameCounterValue
+            OSMemoryBarrier()
 
             var orientationValue: Int32 = 0
             mappedFile.read(at: 0 ..< 4, to: &orientationValue)
             let orientation = CGImagePropertyOrientation(rawValue: UInt32(bitPattern: orientationValue)) ?? .up
             let data = Data(bytesNoCopy: mappedFile.memory.advanced(by: 8), count: mappedFile.size - 8, deallocator: .none)
+            OSMemoryBarrier()
+
+            var frameCounterAfterRead: Int32 = 0
+            mappedFile.read(at: 4 ..< 8, to: &frameCounterAfterRead)
+            guard frameCounterAfterRead == frameCounterValue else {
+                return
+            }
+            strongSelf.lastReadFrameCounter = frameCounterValue
+
             if let frame = deserializePixelBuffer(data: data) {
                 strongSelf.framesPipe.putNext((frame, orientation))
             }
@@ -642,13 +653,25 @@ public final class IpcGroupCallBufferBroadcastContext {
 
     public func setCurrentFrame(data: Data, orientation: CGImagePropertyOrientation) {
         if let mappedFile = self.mappedFile, mappedFile.size >= data.count + 8 {
-            self.writtenFrameCounter &+= 1
             let _ = data.withUnsafeBytes { bytes in
-                var orientationValue = Int32(bitPattern: orientation.rawValue)
-                memmove(mappedFile.memory, &orientationValue, 4)
+                // Energygram: seqlock-style frame publication. The counter is odd while a copy is
+                // in progress and even once committed, and the commit is written only after the
+                // payload, with a barrier in between — a reader that sees an even counter is
+                // guaranteed the payload behind it is complete (and it re-validates the counter
+                // after reading to catch a copy that started while it was reading).
+                self.writtenFrameCounter &+= 1
                 var frameCounterValue = self.writtenFrameCounter
                 memmove(mappedFile.memory.advanced(by: 4), &frameCounterValue, 4)
+                OSMemoryBarrier()
+
+                var orientationValue = Int32(bitPattern: orientation.rawValue)
+                memmove(mappedFile.memory, &orientationValue, 4)
                 memcpy(mappedFile.memory.advanced(by: 8), bytes.baseAddress!, data.count)
+                OSMemoryBarrier()
+
+                self.writtenFrameCounter &+= 1
+                frameCounterValue = self.writtenFrameCounter
+                memmove(mappedFile.memory.advanced(by: 4), &frameCounterValue, 4)
             }
         }
     }
