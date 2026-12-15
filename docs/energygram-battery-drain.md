@@ -66,6 +66,53 @@
 | Q15 | P3 | 15+ countdown-текстовых таймеров (полл-голосования, mm:ss бейджи) — каждый свой таймер вместо shared seconds ticker | разные (см. отчёт агента) |
 | Q16 | P2 | WidgetPublicDataPolling: до 5с интервал, не гейтован на foreground | State/WidgetPublicDataPolling.swift:21 |
 
-## Wave 5 — второй раунд разведки (stories/keyboard/instantpage + fetch/upload/thumbnails)
+## Wave 5 — исправлено (второй раунд)
 
-(заполняется по мере поступления отчётов)
+| # | Приоритет | Проблема | Место | Фикс / коммит |
+|---|-----------|----------|-------|---------------|
+| 5a | P1 | ChunkMediaPlayerV2 (сторис, Instant Page, чат-видео) НЕ имел фоновой паузы вообще: без аудиосессии (muted/ambient/без аудиодорожки) рендер-клок и AVSampleBufferDisplayLayer тянули декод всю фоновую отсрочку | MediaPlayer/ChunkMediaPlayerV2.swift | зеркало pausedForBackground legacy-плеера — 1388582692 |
+| 5b | P2 | PlatformVideoContent отцеплял AVPlayerLayer в фоне, но rate оставался; SystemVideoContent вообще без обработки фона (10 Гц time observer + декод) | TelegramUniversalVideoContent | pausedForBackground в обоих — 1dff84f64b |
+| 5c | P2 | LiveChatReactionStreamView: display link на .max (до 120 Гц) всё время live-сторис, даже без летящих реакций; пиннил preferredFrameRateRange всего shared-драйвера | LiveChatReactionStreamView.swift | линк только пока itemLayers не пуст, 60fps — a032dc0bea |
+| 5d | P3 | Таймер прогресса фото-сторис 60 Гц на всё показа (для видео статус и так приходит 10 Гц) | StoryItemContentComponent.swift | 30 Гц — 958993c37f |
+| 5e | P1 | MediaBox: на КАЖДУЮ часть загрузки (128–512 КБ) полный rewrite .meta карты (CRC32) + полная SQLite-транзакция StorageBox — тысячи транзакций на большую загрузку | MediaBoxFileContextV2Impl.swift, MediaBoxFile.swift | coalesce до 2/с, инвариант crash-recovery сохранён — fc48e6952b |
+| 5f | P3 | print() на каждую часть аплоада в release | MultipartUpload.swift | удалён — 291ad45363 |
+| 5g | P3 | StoryBlobLayer: display link 60 Гц всё время видимости чат-листа без активных анимаций | StoryComposeLayer.swift | линк по требованию, самосброс — d544e8a6a0 |
+| 5h | P2 | Локации: magnetometer heading с init до deinit независимо от видимости | LocationUI (оба контроллера) | гейт на viewDidAppear/viewWillDisappear — 151514f289 |
+| 4i | P3 | DirectAnimatedStickerNode: ProcessInfo.isLowPowerModeEnabled/thermalState per frame per sticker | AnimatedStickerNode | кеш по system notifications — (wave 4i) |
+
+## Проверено вторым раундом — НЕ проблема (снято)
+
+| # | Что проверено | Итог |
+|---|---------------|------|
+| V1 | MultipartFetch Thread.sleep/10 parts per sec (F2 агента) | Ложная находка: все sleep внутри закомментированного debug-кода |
+| V2 | speedTimer 1с в MultipartFetch (F4) | Уже закомментирован в апстриме |
+| V3 | FetchV2, FetchManagerImpl, MultipartUpload, PendingMessageManager, secret chats, Postbox threading, thumbnails/blur кеши, peerAvatarImage | Таймеров/спинов нет, транзакции не на main thread, fetch visibility-gated |
+| V4 | WidgetPublicDataPolling 5с | By design: опрос только пока виджет на экране watсит (registration lifecycle); 5с floor — часть спеки widget-sandbox v0.2 |
+| V5 | Emoji stars CAEmitterLayer в клавиатуре | Render server не эвалюирует эмиттеры вне видимого окна; стоимость только когда видимы — интендед |
+| V6 | BGContinuedProcessingTask 1с poll | Оправдано: живёт только пока идёт фоновый аплоад, 1 Гц — требование live-прогресса системного UI; радио аплоада доминирует на порядки |
+| V7 | FaceScanScreen camera+Vision | Экран крайне редкий; риск/выгода не в пользу слепого изменения |
+| V8 | InvisibleInkDustNode в фоне | CAEmitterLayer в фоне не эвалюируется композитором автоматически |
+| V9 | Тyping indicator per-frame redraw | P3, крошечный растр; редизайн на keyframe — визуальный риск при мизерной выгоде |
+
+## Отложено: звонки (нужен device-тестинг, слепые правки опасны)
+
+| # | Анализ |
+|---|--------|
+| Q1 AdaptedCallVideoSource | Подтверждено: I420→NV12 CPU-copy + 2 CVMetalTexture на кадр независимо от потребителей. НО consumer chain pull-based (currentOutput + addOnUpdated) и размазан по PiP/групповым/1:1 — гейтануть корректно без живого теста звонка нельзя. Во время видеозвонка видео обычно отображается, выигрыш только в PiP-hidden/background фазах |
+| Q2-Q4 PiP/screencast/Metal views | Та же причина: critical-path функциональность, нужен девайс-тест |
+
+## Wave 5 backlog (не закрыто)
+
+| # | Приоритет | Проблема |
+|---|-----------|----------|
+| B1 | P2 | Веб-аппы: сенсоры продолжают стримить когда панель минимизирована (WebAppController) |
+| B2 | P3 | Premium screens SceneKit 60fps постоянно |
+| B3 | P2 | ScreenCaptureDetectionManager 0.5с poll при активной записи экрана |
+| B4 | P3 | 15+ countdown-текстовых таймеров без shared ticker |
+| B5 | P3 | keychainEntryForKey sync cross-queue SQL per connect |
+
+## Третий раунд разведки (в работе)
+
+- Звонки: аудиопайплайн, group call decode непоказанных потоков, сигналинг (агент в работе)
+- Расширения: NotificationService, Widget engine/JSC, Share/Siri/Broadcast (агент в работе)
+

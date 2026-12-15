@@ -155,3 +155,10 @@ if view.superview == nil {
 - **Verify from the frames** (above). Crop to the text and raise `--tile-width` until its glyphs are readable. The
   defect is the first frames after the change: the text is narrower or wider than at rest, its letters squeezed or
   spread.
+
+## Energygram build infrastructure (battery-optimizations era)
+
+- **Сборка .ipa**: `python3 build-system/Make/Make.py --overrideXcodeVersion build --configurationPath=build-input/energygram-configuration.json --codesigningInformationPath=build-input/fake-codesigning-energygram --buildNumber=1 --configuration=debug_arm64 --continueOnError` (release: `release_arm64`). Глобальные опции идут ДО субкоманды `build`; `--bazelArguments` объявлен в Make.py, но нигде не потребляется — мёртвый флаг.
+- **Подпись при сборке**: process-and-sign требует identity SelfSigned.p12 (`build-input/fake-codesigning-energygram/certs/`, пароль пустой) в keychain. Выделенный keychain `~/Library/Keychains/energygram-build.keychain-db` (пароль `energygram-build`, автоблокировка выключена) добавлен в search list — не удалять. Пересоздать: `security create-keychain -p energygram-build <kc>; security import <p12> -k <kc> -P "" -A; security set-key-partition-list -S apple-tool:,apple: -k energygram-build <kc>; security unlock-keychain -p energygram-build <kc>; security list-keychains -d user -s <kc> ~/Library/Keychains/login.keychain-db`.
+- `errSecInternalComponent` при codesign = нет keychain с identity в search list или ключ без partition-list ACL.
+- OTA-публикация: `python3 build-input/ota/sign_and_publish.py <ipa> <name>` (per-target: `--target me`/`--target dima`); Caddy на ipa.lightperson.me из `build-input/ota/`.
