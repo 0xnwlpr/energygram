@@ -140,7 +140,7 @@
 
 - Звёзды-частицы в эмодзи-статусе (CAEmitter, 8 particles/s, lifetime 2с): ~16 крошечных спрайтов на render-server, стоят только когда видимы — мизер, не трогаем.
 - Typing-индикатор: асинхронный redraw ноды 24×16 на каждый кадр до 120 Гц. Абсолютная стоимость мала против видимой деградации плавности — снято как UX-tradeoff.
-- MultipartFetch V1 (sleep-loops, 16 KiB parts): перед инвестициями нужно подтвердить, что V1-путь вообще Reachable — продакшн-загрузки идут через FetchV2; `fetchCloudMediaLocation` в State/Fetch.swift выглядит как legacy. Открытый вопрос для следующего раунда.
+- MultipartFetch V1: ОПРОВЕРГНУТО после глубокой проверки. Sleep-loops (0.1с/5с) — мёртвый закомментированный тестовый блок в MultipartFetch.swift:639-666. V1 — лишь fallback: `useExperimentalFeatures` дефолтит в true, так что продакшн-загрузки идут через FetchV2 (проверенный чистым агентом). Перенастройка 16 KiB part-size для файлов ≤512 КиБ — marginal latency tradeoff с риском server-side rate limits. Закрыто.
 - Story loading shimmer, InstantPage web-embeds: низкий приоритет, требуют аккуратного UI-тестирования.
 
 ### Открытые вопросы для device-фазы (не слепые правки)
