@@ -194,6 +194,17 @@ public final class FFMpegFileReader {
                 return decoder.sendEndToDecoder()
             }
         }
+        
+        func reset() {
+            switch self {
+            case let .videoPassthrough(decoder):
+                decoder.reset()
+            case let .video(decoder):
+                decoder.reset()
+            case let .audio(decoder):
+                decoder.reset()
+            }
+        }
     }
     
     private final class Stream {
@@ -505,6 +516,19 @@ public final class FFMpegFileReader {
         }
         
         return nil
+    }
+    
+    public func seekToStart() -> Bool {
+        guard let avFormatContext = self.avFormatContext, let stream = self.stream, !self.readingError else {
+            return false
+        }
+        avFormatContext.seekFrame(forStreamIndex: Int32(stream.info.index), pts: 0, positionOnKeyframe: true)
+        stream.decoder.reset()
+        self.didSendEndToDecoder = false
+        self.hasReadToEnd = false
+        self.isWaitingForMoreData = false
+        self.lastReadPts = nil
+        return true
     }
     
     public func readFrame(argb: Bool = false) -> ReadFrameResult {
