@@ -354,16 +354,25 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         impl.initialize(rootPath: rootPath)
     }
 
+    // Energygram: ReplayKit keeps delivering sample buffers while the broadcast is paused;
+    // serializing and writing every frame/audio buffer used to continue the whole time.
+    private var isBroadcastPaused = false
+
     override public func broadcastPaused() {
+        self.isBroadcastPaused = true
     }
 
     override public func broadcastResumed() {
+        self.isBroadcastPaused = false
     }
 
     override public func broadcastFinished() {
     }
 
     override public func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
+        if self.isBroadcastPaused {
+            return
+        }
         switch sampleBufferType {
         case RPSampleBufferType.video:
             processVideoSampleBuffer(sampleBuffer: sampleBuffer)
