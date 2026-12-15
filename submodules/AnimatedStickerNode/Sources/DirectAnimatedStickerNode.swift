@@ -10,10 +10,13 @@ func animatedStickerEffectiveStepAndTimeout(
     sourceFrameRate: Double,
     allowsFrameSkipping: Bool,
     isLowPowerModeEnabled: Bool,
-    thermalState: ProcessInfo.ThermalState
+    thermalState: ProcessInfo.ThermalState,
+    force30Fps: Bool = false,
+    adaptiveLowPowerAndThermal: Bool = true
 ) -> (frameStep: Int, timeout: Double) {
     let clampedRate = max(1.0, sourceFrameRate)
-    if allowsFrameSkipping && clampedRate > 35.0 && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical) {
+    let shouldReduce = force30Fps || (adaptiveLowPowerAndThermal && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical))
+    if allowsFrameSkipping && clampedRate > 35.0 && shouldReduce {
         return (2, 2.0 / clampedRate)
     }
     return (1, 1.0 / clampedRate)
@@ -98,6 +101,7 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
     private var isInForeground: Bool = true
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
+    private var energygramPolicyObserver: NSObjectProtocol?
     
 
     override public init() {
@@ -118,6 +122,12 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
             self.isInForeground = true
             self.updatePlayback()
         })
+        self.energygramPolicyObserver = NotificationCenter.default.addObserver(forName: EnergygramRuntimePolicy.didChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            guard let self, self.isPlaying, self.isInForeground else {
+                return
+            }
+            self.updateLoadFrameTasks()
+        })
     }
     
     deinit {
@@ -126,6 +136,9 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
         }
         if let foregroundObserver = self.foregroundObserver {
             NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+        if let energygramPolicyObserver = self.energygramPolicyObserver {
+            NotificationCenter.default.removeObserver(energygramPolicyObserver)
         }
         self.sourceDisposable?.dispose()
         self.nextFrameTimer?.invalidate()
@@ -190,10 +203,11 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
     }
     
     private func currentStepAndTimeout() -> (frameStep: Int, timeout: Double)? {
+        let powerPolicy = EnergygramRuntimePolicy.power
         if let lottieInstance = self.lottieInstance {
-            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(lottieInstance.frameRate), allowsFrameSkipping: true, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
+            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(lottieInstance.frameRate), allowsFrameSkipping: true, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
         } else if let videoSource = self.videoSource {
-            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(videoSource.frameRate), allowsFrameSkipping: false, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
+            return animatedStickerEffectiveStepAndTimeout(sourceFrameRate: Double(videoSource.frameRate), allowsFrameSkipping: false, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
         } else {
             return nil
         }

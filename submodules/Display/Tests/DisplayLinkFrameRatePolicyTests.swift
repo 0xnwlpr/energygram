@@ -41,6 +41,49 @@ final class DisplayLinkFrameRatePolicyTests: XCTestCase {
         assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .critical), (30.0, 60.0, 60.0), "critical caps 60")
     }
 
+    func testLimitTo60Hz() {
+        assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .nominal, limitTo60Hz: true), (30.0, 60.0, 60.0), "limit60 max")
+        assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .nominal, minimumForHighRate: 60.0, limitTo60Hz: true), (60.0, 60.0, 60.0), "limit60 max min60")
+        assertRange(displayLinkFrameRateRange(requested: .fps(120), screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .nominal, limitTo60Hz: true), (30.0, 60.0, 60.0), "limit60 fps120 clamped")
+        assertRange(displayLinkFrameRateRange(requested: .fps(30), screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .nominal, limitTo60Hz: true), (30.0, 30.0, 30.0), "limit60 fps30 unaffected")
+    }
+    
+    func testAdaptiveOffKeepsFullRateUnderPressure() {
+        assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: true, thermalState: .nominal, adaptiveLowPowerAndThermal: false), (30.0, 120.0, 120.0), "adaptive off LPM keeps 120")
+        assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .serious, adaptiveLowPowerAndThermal: false), (30.0, 120.0, 120.0), "adaptive off serious keeps 120")
+        assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .critical, adaptiveLowPowerAndThermal: false), (30.0, 120.0, 120.0), "adaptive off critical keeps 120")
+        // limitTo60Hz still applies when adaptive is off
+        assertRange(displayLinkFrameRateRange(requested: .max, screenMaxFps: 120.0, isLowPowerModeEnabled: false, thermalState: .nominal, limitTo60Hz: true, adaptiveLowPowerAndThermal: false), (30.0, 60.0, 60.0), "adaptive off + limit60 caps")
+    }
+    
+    func testRuntimePolicyUpdateAndNotification() {
+        let initial = EnergygramRuntimePolicy.power
+        XCTAssertEqual(initial, .default)
+        
+        var fireCount = 0
+        let observer = NotificationCenter.default.addObserver(forName: EnergygramRuntimePolicy.didChangeNotification, object: nil, queue: nil, using: { _ in
+            fireCount += 1
+        })
+        defer {
+            EnergygramRuntimePolicy.updatePower(.default)
+            NotificationCenter.default.removeObserver(observer)
+        }
+        
+        var updated = EnergygramRuntimePowerPolicy.default
+        updated.limitRefreshRateTo60Hz = true
+        EnergygramRuntimePolicy.updatePower(updated)
+        XCTAssertEqual(EnergygramRuntimePolicy.power, updated)
+        XCTAssertEqual(fireCount, 1)
+        
+        // same policy again: no notification
+        EnergygramRuntimePolicy.updatePower(updated)
+        XCTAssertEqual(fireCount, 1)
+        
+        EnergygramRuntimePolicy.updatePower(.default)
+        XCTAssertEqual(fireCount, 2)
+        XCTAssertEqual(EnergygramRuntimePolicy.power, .default)
+    }
+    
     func testInvariantAcrossAllCombinations() {
         let requests: [SharedDisplayLinkDriver.FramesPerSecond] = [.max, .fps(0), .fps(1), .fps(15), .fps(24), .fps(30), .fps(60), .fps(120)]
         for requested in requests {
@@ -48,10 +91,14 @@ final class DisplayLinkFrameRatePolicyTests: XCTestCase {
                 for lpm in [false, true] {
                     for thermalState in [ProcessInfo.ThermalState.nominal, .fair, .serious, .critical] {
                         for minimumForHighRate: Float in [30.0, 60.0] {
-                            let range = displayLinkFrameRateRange(requested: requested, screenMaxFps: screenMaxFps, isLowPowerModeEnabled: lpm, thermalState: thermalState, minimumForHighRate: minimumForHighRate)
-                            XCTAssertLessThanOrEqual(range.minimum, range.preferred, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
-                            XCTAssertLessThanOrEqual(range.preferred, range.maximum, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
-                            XCTAssertGreaterThanOrEqual(range.minimum, 1.0)
+                            for limitTo60Hz in [false, true] {
+                                for adaptive in [false, true] {
+                                    let range = displayLinkFrameRateRange(requested: requested, screenMaxFps: screenMaxFps, isLowPowerModeEnabled: lpm, thermalState: thermalState, minimumForHighRate: minimumForHighRate, limitTo60Hz: limitTo60Hz, adaptiveLowPowerAndThermal: adaptive)
+                                    XCTAssertLessThanOrEqual(range.minimum, range.preferred, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
+                                    XCTAssertLessThanOrEqual(range.preferred, range.maximum, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
+                                    XCTAssertGreaterThanOrEqual(range.minimum, 1.0)
+                                }
+                            }
                         }
                     }
                 }

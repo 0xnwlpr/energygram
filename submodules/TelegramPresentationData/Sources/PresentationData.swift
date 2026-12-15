@@ -231,8 +231,9 @@ public final class InitialPresentationDataAndSettings {
     public let stickerSettings: StickerSettings
     public let chatSettings: ChatSettings
     public let experimentalUISettings: ExperimentalUISettings
+    public let energygramSettings: EnergygramSettings
     
-    public init(presentationData: PresentationData, automaticMediaDownloadSettings: MediaAutoDownloadSettings, autodownloadSettings: AutodownloadSettings, callListSettings: CallListSettings, inAppNotificationSettings: InAppNotificationSettings, mediaInputSettings: MediaInputSettings, mediaDisplaySettings: MediaDisplaySettings, stickerSettings: StickerSettings, chatSettings: ChatSettings, experimentalUISettings: ExperimentalUISettings) {
+    public init(presentationData: PresentationData, automaticMediaDownloadSettings: MediaAutoDownloadSettings, autodownloadSettings: AutodownloadSettings, callListSettings: CallListSettings, inAppNotificationSettings: InAppNotificationSettings, mediaInputSettings: MediaInputSettings, mediaDisplaySettings: MediaDisplaySettings, stickerSettings: StickerSettings, chatSettings: ChatSettings, experimentalUISettings: ExperimentalUISettings, energygramSettings: EnergygramSettings = .defaultSettings) {
         self.presentationData = presentationData
         self.automaticMediaDownloadSettings = automaticMediaDownloadSettings
         self.autodownloadSettings = autodownloadSettings
@@ -243,6 +244,7 @@ public final class InitialPresentationDataAndSettings {
         self.stickerSettings = stickerSettings
         self.chatSettings = chatSettings
         self.experimentalUISettings = experimentalUISettings
+        self.energygramSettings = energygramSettings
     }
 }
 
@@ -260,6 +262,7 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
         var contactSynchronizationSettings: PreferencesEntry?
         var stickerSettings: PreferencesEntry?
         var chatSettings: PreferencesEntry?
+        var energygramSettings: PreferencesEntry?
         
         init(
             localizationSettings: PreferencesEntry?,
@@ -273,7 +276,8 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
             experimentalUISettings: PreferencesEntry?,
             contactSynchronizationSettings: PreferencesEntry?,
             stickerSettings: PreferencesEntry?,
-            chatSettings: PreferencesEntry?
+            chatSettings: PreferencesEntry?,
+            energygramSettings: PreferencesEntry?
         ) {
             self.localizationSettings = localizationSettings
             self.presentationThemeSettings = presentationThemeSettings
@@ -287,6 +291,7 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
             self.contactSynchronizationSettings = contactSynchronizationSettings
             self.stickerSettings = stickerSettings
             self.chatSettings = chatSettings
+            self.energygramSettings = energygramSettings
         }
     }
     
@@ -303,6 +308,7 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
         let contactSynchronizationSettings = transaction.getSharedData(ApplicationSpecificSharedDataKeys.contactSynchronizationSettings)
         let stickerSettings = transaction.getSharedData(ApplicationSpecificSharedDataKeys.stickerSettings)
         let chatSettings = transaction.getSharedData(ApplicationSpecificSharedDataKeys.chatSettings)
+        let energygramSettings = transaction.getSharedData(ApplicationSpecificSharedDataKeys.energygramSettings)
         
         return InternalData(
             localizationSettings: localizationSettings,
@@ -316,7 +322,8 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
             experimentalUISettings: experimentalUISettings,
             contactSynchronizationSettings: contactSynchronizationSettings,
             stickerSettings: stickerSettings,
-            chatSettings: chatSettings
+            chatSettings: chatSettings,
+            energygramSettings: energygramSettings
         )
     }
     |> deliverOn(Queue(name: "PresentationData-Load", qos: .userInteractive))
@@ -393,12 +400,14 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
         
         let experimentalUISettings: ExperimentalUISettings = internalData.experimentalUISettings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
         
+        let energygramSettings: EnergygramSettings = internalData.energygramSettings?.get(EnergygramSettings.self) ?? .defaultSettings
+        
         let contactSettings: ContactSynchronizationSettings = internalData.contactSynchronizationSettings?.get(ContactSynchronizationSettings.self) ?? ContactSynchronizationSettings.defaultSettings
         
         if !themeSettings.chatBubbleSettings.bubbleMode {
             let autoNightModeTriggered = automaticThemeShouldSwitchNow(AutomaticThemeSwitchParameters(settings: themeSettings.automaticThemeSwitchSetting), systemUserInterfaceStyle: systemUserInterfaceStyle)
             let presentationData = bubblelessPresentationData(mediaBox: accountManager.mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered, localizationSettings: localizationSettings, nameDisplayOrder: contactSettings.nameDisplayOrder)
-            return InitialPresentationDataAndSettings(presentationData: presentationData, automaticMediaDownloadSettings: automaticMediaDownloadSettings, autodownloadSettings: autodownloadSettings, callListSettings: callListSettings, inAppNotificationSettings: inAppNotificationSettings, mediaInputSettings: mediaInputSettings, mediaDisplaySettings: mediaDisplaySettings, stickerSettings: stickerSettings, chatSettings: chatSettings, experimentalUISettings: experimentalUISettings)
+            return InitialPresentationDataAndSettings(presentationData: presentationData, automaticMediaDownloadSettings: automaticMediaDownloadSettings, autodownloadSettings: autodownloadSettings, callListSettings: callListSettings, inAppNotificationSettings: inAppNotificationSettings, mediaInputSettings: mediaInputSettings, mediaDisplaySettings: mediaDisplaySettings, stickerSettings: stickerSettings, chatSettings: chatSettings, experimentalUISettings: experimentalUISettings, energygramSettings: energygramSettings)
         }
         
         let effectiveTheme: PresentationThemeReference
@@ -445,7 +454,7 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
         
         let chatBubbleCorners = PresentationChatBubbleCorners(settings: themeSettings.chatBubbleSettings)
         
-        return InitialPresentationDataAndSettings(presentationData: PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: effectiveChatWallpaper, chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji), automaticMediaDownloadSettings: automaticMediaDownloadSettings, autodownloadSettings: autodownloadSettings, callListSettings: callListSettings, inAppNotificationSettings: inAppNotificationSettings, mediaInputSettings: mediaInputSettings, mediaDisplaySettings: mediaDisplaySettings, stickerSettings: stickerSettings, chatSettings: chatSettings, experimentalUISettings: experimentalUISettings)
+        return InitialPresentationDataAndSettings(presentationData: PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: effectiveChatWallpaper, chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji), automaticMediaDownloadSettings: automaticMediaDownloadSettings, autodownloadSettings: autodownloadSettings, callListSettings: callListSettings, inAppNotificationSettings: inAppNotificationSettings, mediaInputSettings: mediaInputSettings, mediaDisplaySettings: mediaDisplaySettings, stickerSettings: stickerSettings, chatSettings: chatSettings, experimentalUISettings: experimentalUISettings, energygramSettings: energygramSettings)
     }
 }
 
@@ -640,13 +649,14 @@ public func automaticEnergyUsageShouldBeOn(
     activationThreshold: Int32,
     batteryLevel: Float,
     isLowPowerModeEnabled: Bool,
-    thermalState: ProcessInfo.ThermalState
+    thermalState: ProcessInfo.ThermalState,
+    adaptiveLowPowerAndThermal: Bool = true
 ) -> Bool {
     if activationThreshold <= 4 {
         return false
     } else if activationThreshold >= 96 {
         return true
-    } else if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical {
+    } else if adaptiveLowPowerAndThermal && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical) {
         return true
     } else {
         return automaticEnergyUsageShouldBeOn(activationThreshold: activationThreshold, batteryLevel: batteryLevel)
@@ -690,7 +700,7 @@ public func automaticEnergyUsageTriggeredByBattery(settings: MediaAutoDownloadSe
 }
 
 public func automaticEnergyUsageShouldBeOnNow(settings: MediaAutoDownloadSettings) -> Bool {
-    return automaticEnergyUsageShouldBeOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
+    return automaticEnergyUsageShouldBeOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, adaptiveLowPowerAndThermal: EnergygramRuntimePolicy.power.adaptiveLowPowerAndThermal)
 }
 
 public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings) -> Signal<Bool, NoError> {
@@ -708,21 +718,27 @@ public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings) 
                 dwellTimer?.invalidate()
                 dwellTimer = nil
                 
-                let thermalResult = dwell.update(thermalState: ProcessInfo.processInfo.thermalState, now: ProcessInfo.processInfo.systemUptime)
+                let adaptive = EnergygramRuntimePolicy.power.adaptiveLowPowerAndThermal
                 
                 let value: Bool
-                if thermalResult.isThrottled || ProcessInfo.processInfo.isLowPowerModeEnabled {
-                    value = true
+                if adaptive {
+                    let thermalResult = dwell.update(thermalState: ProcessInfo.processInfo.thermalState, now: ProcessInfo.processInfo.systemUptime)
+                    if thermalResult.isThrottled || ProcessInfo.processInfo.isLowPowerModeEnabled {
+                        value = true
+                    } else {
+                        value = automaticEnergyUsageTriggeredByBattery(settings: settings)
+                    }
+                    
+                    if let remainingDwell = thermalResult.remainingDwell, thermalResult.isThrottled {
+                        let timer = SwiftSignalKit.Timer(timeout: remainingDwell + 0.1, repeat: false, completion: {
+                            evaluate?()
+                        }, queue: Queue.mainQueue())
+                        dwellTimer = timer
+                        timer.start()
+                    }
                 } else {
-                    value = automaticEnergyUsageShouldBeOnNow(settings: settings)
-                }
-                
-                if let remainingDwell = thermalResult.remainingDwell, thermalResult.isThrottled {
-                    let timer = SwiftSignalKit.Timer(timeout: remainingDwell + 0.1, repeat: false, completion: {
-                        evaluate?()
-                    }, queue: Queue.mainQueue())
-                    dwellTimer = timer
-                    timer.start()
+                    dwell = AutomaticEnergyUsageThermalDwell()
+                    value = automaticEnergyUsageTriggeredByBattery(settings: settings)
                 }
                 
                 subscriber.putNext(value)
@@ -739,6 +755,9 @@ public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings) 
             let thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
                 evaluate?()
             })
+            let energygramPolicyObserver = NotificationCenter.default.addObserver(forName: EnergygramRuntimePolicy.didChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
+                evaluate?()
+            })
             
             return ActionDisposable {
                 Queue.mainQueue().async {
@@ -748,6 +767,7 @@ public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings) 
                 NotificationCenter.default.removeObserver(batteryObserver)
                 NotificationCenter.default.removeObserver(powerStateObserver)
                 NotificationCenter.default.removeObserver(thermalObserver)
+                NotificationCenter.default.removeObserver(energygramPolicyObserver)
             }
         }
         |> runOn(Queue.mainQueue())

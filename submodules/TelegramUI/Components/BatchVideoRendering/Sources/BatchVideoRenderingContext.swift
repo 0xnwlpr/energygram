@@ -9,9 +9,11 @@ import CoreMedia
 
 func batchVideoRenderingTargetFps(
     isLowPowerModeEnabled: Bool,
-    thermalState: ProcessInfo.ThermalState
+    thermalState: ProcessInfo.ThermalState,
+    forceLowPower15Fps: Bool = false,
+    adaptiveLowPowerAndThermal: Bool = true
 ) -> Int {
-    if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical {
+    if forceLowPower15Fps || (adaptiveLowPowerAndThermal && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical)) {
         return 15
     }
     return 30
@@ -233,6 +235,7 @@ public final class BatchVideoRenderingContext {
     private var displayLinkFps: Int = 0
     private var powerStateObserver: NSObjectProtocol?
     private var thermalStateObserver: NSObjectProtocol?
+    private var energygramPolicyObserver: NSObjectProtocol?
     
     public init(context: AccountContext) {
         self.context = context
@@ -240,6 +243,9 @@ public final class BatchVideoRenderingContext {
             self?.updateDisplayLink()
         })
         self.thermalStateObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.updateDisplayLink()
+        })
+        self.energygramPolicyObserver = NotificationCenter.default.addObserver(forName: EnergygramRuntimePolicy.didChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
             self?.updateDisplayLink()
         })
     }
@@ -250,6 +256,9 @@ public final class BatchVideoRenderingContext {
         }
         if let thermalStateObserver = self.thermalStateObserver {
             NotificationCenter.default.removeObserver(thermalStateObserver)
+        }
+        if let energygramPolicyObserver = self.energygramPolicyObserver {
+            NotificationCenter.default.removeObserver(energygramPolicyObserver)
         }
         self.displayLink?.invalidate()
     }
@@ -319,9 +328,12 @@ public final class BatchVideoRenderingContext {
     private func updateDisplayLink() {
         let hasActiveTargets = self.targetContexts.values.contains(where: { $0.target != nil && $0.readingContext != nil && !$0.isFailed })
         if hasActiveTargets {
+            let powerPolicy = EnergygramRuntimePolicy.power
             let targetFps = batchVideoRenderingTargetFps(
                 isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                thermalState: ProcessInfo.processInfo.thermalState
+                thermalState: ProcessInfo.processInfo.thermalState,
+                forceLowPower15Fps: powerPolicy.lowPowerGifGrid,
+                adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal
             )
             if self.displayLink == nil || self.displayLinkFps != targetFps {
                 self.displayLink?.invalidate()

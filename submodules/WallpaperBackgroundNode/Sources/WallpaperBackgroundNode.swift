@@ -632,6 +632,22 @@ final class EffectImageLayer: SimpleLayer, GradientBackgroundPatternOverlayLayer
     }
 }
 
+func wallpaperEffectiveMotionEnabled(
+    wallpaperWantsMotion: Bool,
+    disableWallpaperMotion: Bool,
+    adaptiveLowPowerAndThermal: Bool,
+    isLowPowerModeEnabled: Bool,
+    thermalState: ProcessInfo.ThermalState
+) -> Bool {
+    if !wallpaperWantsMotion || disableWallpaperMotion {
+        return false
+    }
+    if adaptiveLowPowerAndThermal && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical) {
+        return false
+    }
+    return true
+}
+
 public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgroundNode {
     final class BubbleBackgroundNodeImpl: ASDisplayNode, WallpaperBubbleBackgroundNode {
         var implicitContentUpdate: Bool = true
@@ -1159,6 +1175,20 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
 
     private let imageDisposable = MetaDisposable()
     
+    private var wallpaperWantsMotion: Bool = false
+    private var powerStateObservers: [NSObjectProtocol] = []
+    
+    private func updateEffectiveMotion() {
+        let powerPolicy = EnergygramRuntimePolicy.power
+        self.motionEnabled = wallpaperEffectiveMotionEnabled(
+            wallpaperWantsMotion: self.wallpaperWantsMotion,
+            disableWallpaperMotion: powerPolicy.disableWallpaperMotion,
+            adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal,
+            isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalState: ProcessInfo.processInfo.thermalState
+        )
+    }
+    
     private var motionEnabled: Bool = false {
         didSet {
             if oldValue != self.motionEnabled {
@@ -1272,9 +1302,18 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
         self.layer.addSublayer(self.patternImageLayer)
         
         self.layer.addSublayer(self.dimLayer)
+        
+        for name in [EnergygramRuntimePolicy.didChangeNotification, NSNotification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            self.powerStateObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+                self?.updateEffectiveMotion()
+            }))
+        }
     }
 
     deinit {
+        for observer in self.powerStateObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.patternImageDisposable.dispose()
         self.wallpaperDisposable.dispose()
         self.imageDisposable.dispose()
@@ -1379,7 +1418,8 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
             self.contentNode.backgroundColor = nil
             self.contentNode.contents = nil
             self.blurredBackgroundContents = nil
-            self.motionEnabled = false
+            self.wallpaperWantsMotion = false
+            self.updateEffectiveMotion()
             self.wallpaperDisposable.set(nil)
             
             if case let .file(file) = wallpaper, file.isPattern {
@@ -1395,7 +1435,8 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
                 self.layer.insertSublayer(self.patternImageLayer, above: self.contentNode.layer)
             }
 
-            self.motionEnabled = wallpaper.settings?.motion ?? false
+            self.wallpaperWantsMotion = wallpaper.settings?.motion ?? false
+            self.updateEffectiveMotion()
 
             if gradientColors.count >= 2 {
                 self.contentNode.backgroundColor = nil

@@ -44,6 +44,21 @@ final class TargetFrameRateTests: XCTestCase {
         XCTAssertEqual(fps(durations: [q(60.0)], thermal: .fair), 60)
     }
 
+    func testForce30Fps() {
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .nominal, processorCount: 6, playingFrameDurations: [q(60.0)], force30Fps: true), 30)
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .nominal, processorCount: 6, playingFrameDurations: [nil], force30Fps: true), 30)
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .nominal, processorCount: 6, playingFrameDurations: [], force30Fps: true), 30)
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .nominal, processorCount: 6, playingFrameDurations: [q(60.0)], force30Fps: false), 60)
+    }
+    
+    func testAdaptiveOff() {
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: true, thermalState: .nominal, processorCount: 6, playingFrameDurations: [q(60.0)], adaptiveLowPowerAndThermal: false), 60)
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .serious, processorCount: 6, playingFrameDurations: [q(60.0)], adaptiveLowPowerAndThermal: false), 60)
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .critical, processorCount: 6, playingFrameDurations: [q(60.0)], adaptiveLowPowerAndThermal: false), 60)
+        // processorCount cap is independent of adaptive
+        XCTAssertEqual(dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: false, thermalState: .nominal, processorCount: 2, playingFrameDurations: [q(60.0)], adaptiveLowPowerAndThermal: false), 30)
+    }
+    
     func testProcessorCount() {
         XCTAssertEqual(fps(durations: [q(60.0)], cores: 2), 30)
         XCTAssertEqual(fps(durations: [q(60.0)], cores: 1), 30)

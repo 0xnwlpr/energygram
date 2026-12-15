@@ -7,11 +7,14 @@ public func displayLinkFrameRateRange(
     screenMaxFps: Float,
     isLowPowerModeEnabled: Bool,
     thermalState: ProcessInfo.ThermalState,
-    minimumForHighRate: Float = 30.0
+    minimumForHighRate: Float = 30.0,
+    limitTo60Hz: Bool = false,
+    adaptiveLowPowerAndThermal: Bool = true
 ) -> CAFrameRateRange {
     let baseMaxFps = max(30.0, screenMaxFps)
+    let shouldCap60 = limitTo60Hz || (adaptiveLowPowerAndThermal && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical))
     let effectiveMaxFps: Float
-    if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical {
+    if shouldCap60 {
         effectiveMaxFps = min(baseMaxFps, 60.0)
     } else {
         effectiveMaxFps = baseMaxFps
@@ -136,6 +139,9 @@ public final class SharedDisplayLinkDriver {
         let _ = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
             self?.requestUpdate()
         })
+        let _ = NotificationCenter.default.addObserver(forName: EnergygramRuntimePolicy.didChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.requestUpdate()
+        })
         
         if Bundle.main.bundlePath.hasSuffix(".appex") {
             self.isInForeground = true
@@ -188,7 +194,8 @@ public final class SharedDisplayLinkDriver {
                 displayLink.add(to: .main, forMode: .common)
             }
             if #available(iOS 15.0, *) {
-                let frameRateRange = displayLinkFrameRateRange(requested: maxFramesPerSecond, screenMaxFps: Float(UIScreen.main.maximumFramesPerSecond), isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
+                let powerPolicy = EnergygramRuntimePolicy.power
+                let frameRateRange = displayLinkFrameRateRange(requested: maxFramesPerSecond, screenMaxFps: Float(UIScreen.main.maximumFramesPerSecond), isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, limitTo60Hz: powerPolicy.limitRefreshRateTo60Hz, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
                 if displayLink.preferredFrameRateRange != frameRateRange {
                     displayLink.preferredFrameRateRange = frameRateRange
                 }

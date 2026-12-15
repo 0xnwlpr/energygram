@@ -55,6 +55,7 @@ enum SettingsDestination {
     case rememberPassword
     case emojiStatus
     case profileColor
+    case energygram
     case powerSaving
     case businessSetup
     case premiumManagement
@@ -294,6 +295,8 @@ extension SettingsScreen {
                 return
             }
             self.push(UserAppearanceScreen(context: context, updatedPresentationData: nil))
+        case .energygram:
+            self.trimPush(energygramSettingsScreen(context: context))
         case .powerSaving:
             self.trimPush(energySavingSettingsScreen(context: context))
         case .businessSetup:

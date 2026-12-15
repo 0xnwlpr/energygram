@@ -85,6 +85,7 @@ private enum ApplicationSpecificSharedDataKeyValues: Int32 {
     case newsFeedSettings = 23
     case companionSettings = 24
     case speechRecognitionSettings = 25
+    case energygramSettings = 1001
 }
 
 public struct ApplicationSpecificSharedDataKeys {
@@ -114,6 +115,7 @@ public struct ApplicationSpecificSharedDataKeys {
     public static let newsFeedSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.newsFeedSettings.rawValue)
     public static let companionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.companionSettings.rawValue)
     public static let speechRecognitionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.speechRecognitionSettings.rawValue)
+    public static let energygramSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.energygramSettings.rawValue)
 }
 
 private enum ApplicationSpecificItemCacheCollectionIdValues: Int8 {

@@ -20,6 +20,7 @@ enum SettingsSection: Int, CaseIterable {
     case edit
     case phone
     case accounts
+    case energygram
     case myProfile
     case wallet
     case proxy
@@ -364,6 +365,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     }))
     items[.support]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_Tips, icon: PresentationResourcesSettings.tips, action: {
         interaction.openSettings(.tips)
+    }))
+    
+    items[.energygram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Energygram", icon: PresentationResourcesSettings.energygram, action: {
+        interaction.openSettings(.energygram)
     }))
     
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []

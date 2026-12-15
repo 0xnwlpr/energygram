@@ -367,6 +367,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return self.immediateExperimentalUISettingsValue.with { $0 }
     }
     private var experimentalUISettingsDisposable: Disposable?
+    private var energygramSettingsDisposable: Disposable?
+    private let currentEnergygramSettings = Atomic<EnergygramSettings>(value: .defaultSettings)
     
     public var presentGlobalController: (ViewController, Any?) -> Void = { _, _ in }
     public var presentCrossfadeController: () -> Void = {}
@@ -610,9 +612,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         })
         
         let immediateExperimentalUISettingsValue = self.immediateExperimentalUISettingsValue
+        let currentEnergygramSettings = self.currentEnergygramSettings
         let _ = immediateExperimentalUISettingsValue.swap(initialPresentationDataAndSettings.experimentalUISettings)
         
-        GlassBackgroundView.useCustomGlassImpl = immediateExperimentalUISettingsValue.with({ $0.fakeGlass })
+        let _ = self.currentEnergygramSettings.swap(initialPresentationDataAndSettings.energygramSettings)
+        self.applyEnergygramPowerPolicy(energygram: initialPresentationDataAndSettings.energygramSettings, experimental: immediateExperimentalUISettingsValue.with({ $0 }))
         ManagedAudioSessionImpl.respectsSystemRecordingInput = immediateExperimentalUISettingsValue.with({ $0.respectSystemMicrophone })
         MediaEditorVideoExport.forceLegacyStoryWriter = immediateExperimentalUISettingsValue.with({ $0.storyLegacyVideoWriter })
         MediaEditorVideoExport.forceLegacyChatWriter = immediateExperimentalUISettingsValue.with({ $0.chatLegacyVideoWriter })
@@ -623,7 +627,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 let _ = immediateExperimentalUISettingsValue.swap(settings)
                 
                 flatBuffers_checkedGet = settings.checkSerializedData
-                GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass
+                GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass || currentEnergygramSettings.with({ $0.powerSaving.reduceGlassEffects })
                 ManagedAudioSessionImpl.respectsSystemRecordingInput = settings.respectSystemMicrophone
                 MediaEditorVideoExport.forceLegacyStoryWriter = settings.storyLegacyVideoWriter
                 MediaEditorVideoExport.forceLegacyChatWriter = settings.chatLegacyVideoWriter
@@ -632,6 +636,16 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     UserDefaults.standard.set(settings.concurrentAudioSession, forKey: ExperimentalUISettings.concurrentAudioSessionDefaultsKey)
                 }
             }
+        })
+        
+        self.energygramSettingsDisposable = (self.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.energygramSettings])
+        |> deliverOnMainQueue).start(next: { [weak self] sharedData in
+            guard let self else {
+                return
+            }
+            let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.energygramSettings]?.get(EnergygramSettings.self) ?? .defaultSettings
+            let _ = self.currentEnergygramSettings.swap(settings)
+            self.applyEnergygramPowerPolicy(energygram: settings, experimental: self.immediateExperimentalUISettingsValue.with({ $0 }))
         })
         
         let _ = self.contactDataManager?.personNameDisplayOrder().start(next: { order in
@@ -1299,12 +1313,25 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         self.mediaInputSettingsDisposable?.dispose()
         self.mediaDisplaySettingsDisposable?.dispose()
         self.chatSettingsDisposable?.dispose()
+        self.energygramSettingsDisposable?.dispose()
         self.stickerSettingsDisposable?.dispose()
         self.callDisposable?.dispose()
         self.groupCallDisposable?.dispose()
         self.callStateDisposable?.dispose()
         self.awaitingCallConnectionDisposable?.dispose()
         self.callPeerDisposable?.dispose()
+    }
+    
+    private func applyEnergygramPowerPolicy(energygram: EnergygramSettings, experimental: ExperimentalUISettings) {
+        EnergygramRuntimePolicy.updatePower(EnergygramRuntimePowerPolicy(
+            adaptiveLowPowerAndThermal: energygram.powerSaving.adaptiveLowPowerAndThermal,
+            limitRefreshRateTo60Hz: energygram.powerSaving.limitRefreshRateTo60Hz,
+            limitAnimationsTo30Fps: energygram.powerSaving.limitAnimationsTo30Fps,
+            lowPowerGifGrid: energygram.powerSaving.lowPowerGifGrid,
+            reduceGlassEffects: energygram.powerSaving.reduceGlassEffects,
+            disableWallpaperMotion: energygram.powerSaving.disableWallpaperMotion
+        ))
+        GlassBackgroundView.useCustomGlassImpl = experimental.fakeGlass || energygram.powerSaving.reduceGlassEffects
     }
     
     private var didPerformAccountSettingsImport = false

@@ -61,7 +61,8 @@ private func adjustFrameRate(animation: CAAnimation) {
                     return
                 }
             }
-            animation.preferredFrameRateRange = displayLinkFrameRateRange(requested: .max, screenMaxFps: maxFps, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
+            let powerPolicy = EnergygramRuntimePolicy.power
+            animation.preferredFrameRateRange = displayLinkFrameRateRange(requested: .max, screenMaxFps: maxFps, isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, limitTo60Hz: powerPolicy.limitRefreshRateTo60Hz, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
         }
     }
 }

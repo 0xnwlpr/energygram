@@ -48,9 +48,11 @@ func dctAnimationTargetFramesPerSecond(
     isLowPowerModeEnabled: Bool,
     thermalState: ProcessInfo.ThermalState,
     processorCount: Int,
-    playingFrameDurations: [Double?]
+    playingFrameDurations: [Double?],
+    force30Fps: Bool = false,
+    adaptiveLowPowerAndThermal: Bool = true
 ) -> Int {
-    if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical || processorCount <= 2 {
+    if force30Fps || processorCount <= 2 || (adaptiveLowPowerAndThermal && (isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical)) {
         return 30
     }
     if playingFrameDurations.isEmpty {
@@ -942,6 +944,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
     private var displayLinkFps: Int = 0
     private var powerStateObserver: NSObjectProtocol?
     private var thermalStateObserver: NSObjectProtocol?
+    private var energygramPolicyObserver: NSObjectProtocol?
 
     private(set) var isPlaying: Bool = false {
         didSet {
@@ -958,6 +961,9 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         self.thermalStateObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
             self?.updateDisplayLink()
         })
+        self.energygramPolicyObserver = NotificationCenter.default.addObserver(forName: EnergygramRuntimePolicy.didChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.updateDisplayLink()
+        })
     }
 
     deinit {
@@ -966,6 +972,9 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         }
         if let thermalStateObserver = self.thermalStateObserver {
             NotificationCenter.default.removeObserver(thermalStateObserver)
+        }
+        if let energygramPolicyObserver = self.energygramPolicyObserver {
+            NotificationCenter.default.removeObserver(energygramPolicyObserver)
         }
         self.displayLink?.invalidate()
     }
@@ -977,7 +986,8 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             self.displayLinkFps = 0
             return
         }
-        let targetFps = dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, processorCount: ProcessInfo.processInfo.processorCount, playingFrameDurations: self.groupContext?.playingFrameDurations() ?? [])
+        let powerPolicy = EnergygramRuntimePolicy.power
+        let targetFps = dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, processorCount: ProcessInfo.processInfo.processorCount, playingFrameDurations: self.groupContext?.playingFrameDurations() ?? [], force30Fps: powerPolicy.limitAnimationsTo30Fps, adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal)
         if self.displayLink == nil || self.displayLinkFps != targetFps {
             self.displayLink?.invalidate()
             self.displayLinkFps = targetFps

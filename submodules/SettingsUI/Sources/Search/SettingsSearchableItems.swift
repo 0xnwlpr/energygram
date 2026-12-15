@@ -59,6 +59,7 @@ enum SettingsSearchableItemIcon {
     case myProfile
     case gift
     case powerSaving
+    case energygram
 }
 
 public enum SettingsSearchableItemPresentation {
@@ -3756,6 +3757,34 @@ private func proxySearchableItems(context: AccountContext, servers: [ProxyServer
     return items
 }
 
+private func energygramSearchableItems(context: AccountContext) -> [SettingsSearchableItem] {
+    let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
+    let icon: SettingsSearchableItemIcon = .energygram
+    
+    return [
+        SettingsSearchableItem(
+            id: "energygram",
+            title: "Energygram",
+            alternate: ["Энергосбережение", "Power Saving", "Battery", "Батарея"],
+            icon: icon,
+            breadcrumbs: [],
+            present: { context, _, present in
+                present(.push, energygramSettingsScreen(context: context))
+            }
+        ),
+        SettingsSearchableItem(
+            id: "energygram/power-saving",
+            title: EnergygramStrings.powerSavingTitle(languageCode: languageCode),
+            alternate: ["Energygram", "60 Hz", "60 Гц", "Liquid Glass", "GIF", "LPM", "Энергосбережение", "Power Saving"],
+            icon: icon,
+            breadcrumbs: ["Energygram"],
+            present: { context, _, present in
+                present(.push, energygramPowerSavingSettingsScreen(context: context))
+            }
+        )
+    ]
+}
+
 private func energySavingSearchableItems(context: AccountContext) -> [SettingsSearchableItem] {
     let icon: SettingsSearchableItemIcon = .powerSaving
     let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
@@ -4435,6 +4464,8 @@ func settingsSearchableItems(
         
         let appearanceItems = appearanceSearchableItems(context: context)
         allItems.append(contentsOf: appearanceItems)
+        
+        allItems.append(contentsOf: energygramSearchableItems(context: context))
         
         let powerSavingItems = energySavingSearchableItems(context: context)
         allItems.append(contentsOf: powerSavingItems)

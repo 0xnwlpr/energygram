@@ -282,6 +282,8 @@ extension PeerInfoScreenNode {
             self.headerNode.invokeDisplayPremiumIntro()
         case .profileColor:
             self.interaction.editingOpenNameColorSetup()
+        case .energygram:
+            push(energygramSettingsScreen(context: self.context))
         case .powerSaving:
             push(energySavingSettingsScreen(context: self.context))
         case .businessSetup:

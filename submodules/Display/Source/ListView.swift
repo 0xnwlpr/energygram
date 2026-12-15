@@ -511,7 +511,8 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
                         guard let self else {
                             return
                         }
-                        if ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical {
+                        let powerPolicy = EnergygramRuntimePolicy.power
+                        if powerPolicy.limitRefreshRateTo60Hz || (powerPolicy.adaptiveLowPowerAndThermal && (ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical)) {
                             return
                         }
                         if self.debugView == nil {
@@ -697,12 +698,15 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
     
     @available(iOS 15.0, iOSApplicationExtension 15.0, *)
     private func preferredListAnimationFrameRateRange() -> CAFrameRateRange {
+        let powerPolicy = EnergygramRuntimePolicy.power
         return displayLinkFrameRateRange(
             requested: .max,
             screenMaxFps: Float(UIScreen.main.maximumFramesPerSecond),
             isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled,
             thermalState: ProcessInfo.processInfo.thermalState,
-            minimumForHighRate: 60.0
+            minimumForHighRate: 60.0,
+            limitTo60Hz: powerPolicy.limitRefreshRateTo60Hz,
+            adaptiveLowPowerAndThermal: powerPolicy.adaptiveLowPowerAndThermal
         )
     }
     

@@ -85,6 +85,21 @@ final class AutomaticEnergyUsageTests: XCTestCase {
         XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 96, batteryLevel: 1.0, isLowPowerModeEnabled: false, thermalState: .nominal))
     }
 
+    func testAdaptiveOffDoesNotOverrideBatteryThreshold() {
+        // LPM with adaptive off: battery threshold decides
+        XCTAssertFalse(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.5, isLowPowerModeEnabled: true, thermalState: .nominal, adaptiveLowPowerAndThermal: false))
+        XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.1, isLowPowerModeEnabled: true, thermalState: .nominal, adaptiveLowPowerAndThermal: false))
+        // serious/critical with adaptive off: battery threshold decides
+        XCTAssertFalse(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.5, isLowPowerModeEnabled: false, thermalState: .serious, adaptiveLowPowerAndThermal: false))
+        XCTAssertFalse(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.5, isLowPowerModeEnabled: false, thermalState: .critical, adaptiveLowPowerAndThermal: false))
+        XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.1, isLowPowerModeEnabled: false, thermalState: .serious, adaptiveLowPowerAndThermal: false))
+        // adaptive on (default): pressure wins
+        XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.5, isLowPowerModeEnabled: true, thermalState: .nominal))
+        XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.5, isLowPowerModeEnabled: false, thermalState: .serious))
+        // default param value is adaptive on
+        XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.5, isLowPowerModeEnabled: false, thermalState: .critical, adaptiveLowPowerAndThermal: true))
+    }
+    
     func testBatteryStillAppliesWithoutPressure() {
         XCTAssertTrue(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.14, isLowPowerModeEnabled: false, thermalState: .nominal))
         XCTAssertFalse(automaticEnergyUsageShouldBeOn(activationThreshold: 15, batteryLevel: 0.16, isLowPowerModeEnabled: false, thermalState: .nominal))
