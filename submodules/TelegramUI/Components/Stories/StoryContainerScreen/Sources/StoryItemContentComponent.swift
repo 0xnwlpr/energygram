@@ -584,8 +584,11 @@ final class StoryItemContentComponent: Component {
             
             if needsTimer {
                 if self.currentProgressTimer == nil {
+                    // Energygram: 30 Hz is indistinguishable from 60 for a thin linear progress bar
+                    // (a 5 s story advances it ~2 pt per step), and for video stories the status that
+                    // actually drives the progress arrives at 10 Hz anyway.
                     self.currentProgressTimer = SwiftSignalKit.Timer(
-                        timeout: 1.0 / 60.0,
+                        timeout: 1.0 / 30.0,
                         repeat: true,
                         completion: { [weak self] in
                             guard let self, self.progressMode.mode != .pause, self.contentLoaded, self.hierarchyTrackingLayer.isInHierarchy else {
@@ -618,7 +621,7 @@ final class StoryItemContentComponent: Component {
                                 let currentProgressTimerLimit: Double = 5.0
                                 #endif
                                 
-                                var currentProgressTimerValue = self.currentProgressTimerValue + 1.0 / 60.0
+                                var currentProgressTimerValue = self.currentProgressTimerValue + 1.0 / 30.0
                                 currentProgressTimerValue = max(0.0, min(currentProgressTimerLimit, currentProgressTimerValue))
                                 self.currentProgressTimerValue = currentProgressTimerValue
                                 
