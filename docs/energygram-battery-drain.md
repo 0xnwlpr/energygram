@@ -111,8 +111,32 @@
 | B4 | P3 | 15+ countdown-текстовых таймеров без shared ticker |
 | B5 | P3 | keychainEntryForKey sync cross-queue SQL per connect |
 
-## Третий раунд разведки (в работе)
+## Третий раунд — звонки и расширения (отчёты проанализированы)
 
-- Звонки: аудиопайплайн, group call decode непоказанных потоков, сигналинг (агент в работе)
-- Расширения: NotificationService, Widget engine/JSC, Share/Siri/Broadcast (агент в работе)
+### Исправлено
 
+| # | Приоритет | Проблема | Коммит |
+|---|-----------|----------|--------|
+| 5i | P1 | Broadcast screen-sharing mmap IPC: десериализация кадра + копия ~4.4 МБ 30 раз/с на main queue даже при статичном экране (~130 МБ/с memcpy) | dirty-check по счётчику кадров в заголовке mmap — 48290e3388 |
+| 5j | P2 | Notification Content Extension: shouldExplicitelyKeepWorkerConnections=true навсегда — процесс-расширение жил с MTProto-воркерами | release через afterDisposed — e04a95cfef |
+| 5k | P3 | broadcastPaused/broadcastResumed были пустыми: ReplayKit продолжал слать сэмплы, сериализация кадров шла всю паузу | дроп сэмплов на паузе — 5de1797cd9 |
+
+### Проанализировано, снято с обоснованием
+
+| # | Вердикт |
+|---|---------|
+| RNNoise на каждом 10мс кадре в групп-звонках | Инференс нужен для денойза когда NS включён — а он включён по умолчанию; выигрыш только у пользователей, вручную выключивших NS, и требует плумбинга mute-state в C++. Ожидаемая цена ошибки в критичном аудиотракте выше выгоды |
+| Видеоканалы всех загруженных участников, не только видимых | Реально, но: участники пагинированы (ограничено первой страницей), регрессия UX — позднее появление видео при скролле; нужен device-тест и продуктовое решение |
+| TCP keepalive 2с в звонках | НЕ проблема: во время звонка RTP-медиа идёт постоянно (50 пакетов/с аудио), радио никогда не простаивает — keepalive ничего не добавляет |
+| Per-SSRC PCM peak scan (audio levels) | P3, сложный рефакторинг через границы движков, мизерный выигрыш |
+| GATHER_CONTINUALLY ICE | Осознанный connectivity tradeoff — не трогаем |
+| NSE контакты scan per push | Таблица ключована по номеру телефона, обратного индекса нет; стоимость 10-50мс CPU на пуш внутри extension-бюджета; не оправдано |
+| NSE HEIC-энкод эмодзи, NSE-3 large image fetch, NSE-4 1s delays | Bounded (10 эмодзи макс, 10с окно фетча), design tradeoffs — мизер |
+| Widget extension, Share, Siri intents, message-widget runtime (QuickJS, CPU quotas, eviction) | Уже качественно оптимизированы апстримом — verified clean |
+| ADM shared device (ВVoiceProcessing) | By design — shared между call и broadcast children |
+
+### Открытые вопросы для device-фазы (не слепые правки)
+
+- AdaptedCallVideoSource gating без потребителей (P1, нужен живой звонок для верификации consumer-chain)
+- PiP/screencast scaling paths (P2, то же)
+- Групповые видеоканалы по видимому диапазону (P1 для больших звонков, продуктовое решение + device-тест)
