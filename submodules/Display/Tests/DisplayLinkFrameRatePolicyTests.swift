@@ -8,8 +8,13 @@ final class DisplayLinkFrameRatePolicyTests: XCTestCase {
         XCTAssertEqual(actual.minimum, expected.0, "\(message) minimum")
         XCTAssertEqual(actual.maximum, expected.1, "\(message) maximum")
         XCTAssertEqual(actual.preferred, expected.2, "\(message) preferred")
-        XCTAssertLessThanOrEqual(actual.minimum, actual.preferred, message)
-        XCTAssertLessThanOrEqual(actual.preferred, actual.maximum, message)
+        // Energygram: preferred is Optional in the Xcode 27.2 SDK; the policy always sets it.
+        if let preferred = actual.preferred {
+            XCTAssertLessThanOrEqual(actual.minimum, preferred, message)
+            XCTAssertLessThanOrEqual(preferred, actual.maximum, message)
+        } else {
+            XCTFail("\(message) preferred must be set")
+        }
     }
 
     func testNormal120Hz() {
@@ -94,8 +99,12 @@ final class DisplayLinkFrameRatePolicyTests: XCTestCase {
                             for limitTo60Hz in [false, true] {
                                 for adaptive in [false, true] {
                                     let range = displayLinkFrameRateRange(requested: requested, screenMaxFps: screenMaxFps, isLowPowerModeEnabled: lpm, thermalState: thermalState, minimumForHighRate: minimumForHighRate, limitTo60Hz: limitTo60Hz, adaptiveLowPowerAndThermal: adaptive)
-                                    XCTAssertLessThanOrEqual(range.minimum, range.preferred, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
-                                    XCTAssertLessThanOrEqual(range.preferred, range.maximum, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
+                                    if let preferred = range.preferred {
+                                        XCTAssertLessThanOrEqual(range.minimum, preferred, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
+                                        XCTAssertLessThanOrEqual(preferred, range.maximum, "\(requested) \(screenMaxFps) lpm=\(lpm) thermal=\(thermalState)")
+                                    } else {
+                                        XCTFail("preferred must be set")
+                                    }
                                     XCTAssertGreaterThanOrEqual(range.minimum, 1.0)
                                 }
                             }
