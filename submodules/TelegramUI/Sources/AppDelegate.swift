@@ -236,6 +236,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var dataImportSplash: LegacyDataImportSplash?
     private var memoryUsageOverlayView: UILabel?
     private var memoryConsumptionTimer: Foundation.Timer?
+    private var backgroundLockTaskId: UIBackgroundTaskIdentifier?
+    private var backgroundLockTaskTimer: SwiftSignalKit.Timer?
     private var memoryConsumptionMonitoringDisposable: Disposable?
     
     private let crashReportPromptDisposable = MetaDisposable()
@@ -2195,7 +2197,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             if !sharedApplicationContext.sharedContext.energyUsageSettings.extendBackgroundWork {
                 extendNow = false
             }
-            sharedApplicationContext.wakeupManager.allowBackgroundTimeExtension(timeout: 2.0, extendNow: extendNow)
+            if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical {
+                extendNow = false
+            }
+            sharedApplicationContext.wakeupManager.allowBackgroundTimeExtension(timeout: 2.0, extendNow: extendNow, explicitExtensionTimeout: 5.0)
             
             let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
              |> take(1)
@@ -2212,25 +2217,34 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActivePromise.set(false)
         self.chatReadHold.didEnterBackground()
         
-        final class TaskIdHolder {
-            var taskId: UIBackgroundTaskIdentifier?
+        self.endBackgroundLockTask()
+        let taskId = UIApplication.shared.beginBackgroundTask(withName: "lock", expirationHandler: { [weak self] in
+            self?.endBackgroundLockTask()
+        })
+        if taskId != .invalid {
+            self.backgroundLockTaskId = taskId
+            let timer = SwiftSignalKit.Timer(timeout: 2.0, repeat: false, completion: { [weak self] in
+                self?.endBackgroundLockTask()
+            }, queue: Queue.mainQueue())
+            self.backgroundLockTaskTimer = timer
+            timer.start()
         }
-        
-        let taskIdHolder = TaskIdHolder()
-        
-        taskIdHolder.taskId = UIApplication.shared.beginBackgroundTask(withName: "lock", expirationHandler: {
-            if let taskId = taskIdHolder.taskId {
+    }
+    
+    private func endBackgroundLockTask() {
+        self.backgroundLockTaskTimer?.invalidate()
+        self.backgroundLockTaskTimer = nil
+        if let taskId = self.backgroundLockTaskId {
+            self.backgroundLockTaskId = nil
+            if taskId != .invalid {
                 UIApplication.shared.endBackgroundTask(taskId)
             }
-        })
-        DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 5.0, execute: {
-            if let taskId = taskIdHolder.taskId {
-                UIApplication.shared.endBackgroundTask(taskId)
-            }
-        })
+        }
     }
 
     func handleWillEnterForeground() {
+        self.endBackgroundLockTask()
+        
         self.chatReadHold.willEnterForeground()
         
         if self.isActiveValue {

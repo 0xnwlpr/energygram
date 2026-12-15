@@ -907,7 +907,7 @@ public final class SharedWakeupManager {
     }
     #endif
     
-    func allowBackgroundTimeExtension(timeout: Double, extendNow: Bool = false) {
+    func allowBackgroundTimeExtension(timeout: Double, extendNow: Bool = false, explicitExtensionTimeout: Double = 20.0) {
         let shouldCheckTasks = self.allowBackgroundTimeExtensionDeadline == nil
         self.allowBackgroundTimeExtensionDeadline = CFAbsoluteTimeGetCurrent() + timeout
         
@@ -924,7 +924,7 @@ public final class SharedWakeupManager {
         
         if extendNow {
             if self.activeExplicitExtensionTimer == nil {
-                let activeExplicitExtensionTimer = SwiftSignalKit.Timer(timeout: 20.0, repeat: false, completion: { [weak self] in
+                let activeExplicitExtensionTimer = SwiftSignalKit.Timer(timeout: explicitExtensionTimeout, repeat: false, completion: { [weak self] in
                     guard let strongSelf = self else {
                         return
                     }

@@ -1,30 +1,37 @@
 import Foundation
 import UIKit
-import Darwin
+
+@available(iOS 15.0, *)
+public func displayLinkFrameRateRange(
+    requested: SharedDisplayLinkDriver.FramesPerSecond,
+    screenMaxFps: Float,
+    isLowPowerModeEnabled: Bool,
+    thermalState: ProcessInfo.ThermalState,
+    minimumForHighRate: Float = 30.0
+) -> CAFrameRateRange {
+    let baseMaxFps = max(30.0, screenMaxFps)
+    let effectiveMaxFps: Float
+    if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical {
+        effectiveMaxFps = min(baseMaxFps, 60.0)
+    } else {
+        effectiveMaxFps = baseMaxFps
+    }
+    switch requested {
+    case .max:
+        let minFps = min(minimumForHighRate, effectiveMaxFps)
+        return CAFrameRateRange(minimum: minFps, maximum: effectiveMaxFps, preferred: effectiveMaxFps)
+    case let .fps(fps):
+        let clampedFps = min(max(1.0, Float(fps)), effectiveMaxFps)
+        let minFps = clampedFps > 30.0 ? min(minimumForHighRate, clampedFps) : clampedFps
+        return CAFrameRateRange(minimum: minFps, maximum: clampedFps, preferred: clampedFps)
+    }
+}
 
 public protocol SharedDisplayLinkDriverLink: AnyObject {
     var isPaused: Bool { get set }
     
     func invalidate()
 }
-
-private let isIpad: Bool = {
-    var systemInfo = utsname()
-    uname(&systemInfo)
-    let modelCode = withUnsafePointer(to: &systemInfo.machine) {
-        $0.withMemoryRebound(to: CChar.self, capacity: 1) {
-            ptr in String.init(validatingUTF8: ptr)
-        }
-    }
-    
-    if let modelCode {
-        if modelCode.lowercased().hasPrefix("ipad") {
-            return true
-        }
-    }
-    
-    return false
-}()
 
 public final class SharedDisplayLinkDriver {
     /// The last frame's target timestamp and duration, for code that must land a change on a frame (a caught
@@ -76,7 +83,16 @@ public final class SharedDisplayLinkDriver {
         }
         
         public func invalidate() {
-            self.isValid = false
+            if self.isValid {
+                self.isValid = false
+                if Thread.isMainThread {
+                    self.driver.requestUpdate()
+                } else {
+                    DispatchQueue.main.async { [driver = self.driver] in
+                        driver.requestUpdate()
+                    }
+                }
+            }
         }
     }
     
@@ -114,6 +130,12 @@ public final class SharedDisplayLinkDriver {
             self.isInForeground = false
             self.update()
         })
+        let _ = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.requestUpdate()
+        })
+        let _ = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.requestUpdate()
+        })
         
         if Bundle.main.bundlePath.hasSuffix(".appex") {
             self.isInForeground = true
@@ -145,18 +167,18 @@ public final class SharedDisplayLinkDriver {
     }
     
     private func update() {
-        var hasActiveItems = false
-        var maxFramesPerSecond: FramesPerSecond = .fps(30)
+        self.requests.removeAll(where: { $0.link == nil || !$0.link!.isValid })
+        
+        var maxFramesPerSecond: FramesPerSecond?
         for request in self.requests {
             if let link = request.link, link.isValid && !link.isPaused {
-                if link.framesPerSecond > maxFramesPerSecond {
+                if maxFramesPerSecond == nil || link.framesPerSecond > maxFramesPerSecond! {
                     maxFramesPerSecond = link.framesPerSecond
                 }
-                hasActiveItems = true
             }
         }
         
-        if self.isInForeground && hasActiveItems {
+        if self.isInForeground, let maxFramesPerSecond {
             let displayLink: CADisplayLink
             if let current = self.displayLink {
                 displayLink = current
@@ -166,28 +188,9 @@ public final class SharedDisplayLinkDriver {
                 displayLink.add(to: .main, forMode: .common)
             }
             if #available(iOS 15.0, *) {
-                let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
-                if maxFps > 61.0 {
-                    var frameRateRange: CAFrameRateRange
-                    switch maxFramesPerSecond {
-                    case let .fps(fps):
-                        if fps > 60 {
-                            frameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 120.0, preferred: 120.0)
-                        } else {
-                            frameRateRange = .default
-                        }
-                    case .max:
-                        frameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 120.0, preferred: 120.0)
-                    }
-                    
-                    if isIpad {
-                        frameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 120.0, preferred: 120.0)
-                    }
-                    
-                    if displayLink.preferredFrameRateRange != frameRateRange {
-                        displayLink.preferredFrameRateRange = frameRateRange
-                        print("SharedDisplayLinkDriver: switch to \(frameRateRange)")
-                    }
+                let frameRateRange = displayLinkFrameRateRange(requested: maxFramesPerSecond, screenMaxFps: Float(UIScreen.main.maximumFramesPerSecond), isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState)
+                if displayLink.preferredFrameRateRange != frameRateRange {
+                    displayLink.preferredFrameRateRange = frameRateRange
                 }
             }
             displayLink.isPaused = false
@@ -218,7 +221,8 @@ public final class SharedDisplayLinkDriver {
                     
                     switch request.framesPerSecond {
                     case let .fps(value):
-                        let secondsPerFrame = 1.0 / CGFloat(value)
+                        let clampedValue = max(1, value)
+                        let secondsPerFrame = 1.0 / CGFloat(clampedValue)
                         itemDuration = secondsPerFrame
                         request.lastDuration += duration
                         if request.lastDuration >= secondsPerFrame * 0.95 {
@@ -261,7 +265,7 @@ public final class SharedDisplayLinkDriver {
         let link = LinkImpl(driver: self, framesPerSecond: framesPerSecond, update: update)
         self.requests.append(RequestContext(link: link, framesPerSecond: framesPerSecond))
         
-        self.update()
+        self.requestUpdate()
         
         return link
     }

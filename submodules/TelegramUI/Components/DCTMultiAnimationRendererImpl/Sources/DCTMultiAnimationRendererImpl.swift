@@ -44,6 +44,31 @@ func itemFrameAdvance(frameDuration: Double, remainingDuration: Double, advanceT
     return (updatedRemainingDuration, nil)
 }
 
+func dctAnimationTargetFramesPerSecond(
+    isLowPowerModeEnabled: Bool,
+    thermalState: ProcessInfo.ThermalState,
+    processorCount: Int,
+    playingFrameDurations: [Double?]
+) -> Int {
+    if isLowPowerModeEnabled || thermalState == .serious || thermalState == .critical || processorCount <= 2 {
+        return 30
+    }
+    if playingFrameDurations.isEmpty {
+        return 60
+    }
+    let minDurationFor30Hz = (1.0 / 30.0) * 0.95
+    for duration in playingFrameDurations {
+        guard let duration = duration, duration >= minDurationFor30Hz else {
+            return 60
+        }
+        let ticksAt30 = duration * 30.0
+        if abs(ticksAt30 - round(ticksAt30)) >= 0.05 {
+            return 60
+        }
+    }
+    return 30
+}
+
 private final class ItemAnimationContext {
     fileprivate final class Frame {
         let frame: AnimationCacheItemFrame
@@ -453,6 +478,10 @@ private final class ItemAnimationContext {
                 self.stateUpdated()
             }
         }
+    }
+    
+    var currentFrameDuration: Double? {
+        return self.currentFrame?.duration
     }
 
     let targets = Bag<Weak<MultiAnimationRenderTarget>>()
@@ -869,6 +898,16 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             }
         }
 
+        func playingFrameDurations() -> [Double?] {
+            var durations: [Double?] = []
+            for (_, itemContext) in self.itemContexts {
+                if itemContext.isPlaying {
+                    durations.append(itemContext.currentFrameDuration)
+                }
+            }
+            return durations
+        }
+        
         private func updateIsPlaying() {
             var isPlaying = false
             for (_, itemContext) in self.itemContexts {
@@ -899,60 +938,52 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
     public var useYuvA: Bool = false
     private var groupContext: GroupContext?
-    private var frameSkip: Int
-    private var displayTimer: Foundation.Timer?
+    private var displayLink: SharedDisplayLinkDriver.Link?
+    private var displayLinkFps: Int = 0
+    private var powerStateObserver: NSObjectProtocol?
+    private var thermalStateObserver: NSObjectProtocol?
 
     private(set) var isPlaying: Bool = false {
         didSet {
             if self.isPlaying != oldValue {
-                if self.isPlaying {
-                    if self.displayTimer == nil {
-                        final class TimerTarget: NSObject {
-                            private let f: () -> Void
-
-                            init(_ f: @escaping () -> Void) {
-                                self.f = f
-                            }
-
-                            @objc func timerEvent() {
-                                self.f()
-                            }
-                        }
-                        let frameInterval = Double(self.frameSkip) / 60.0
-                        let displayTimer = Foundation.Timer(timeInterval: frameInterval, target: TimerTarget { [weak self] in
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            strongSelf.animationTick(frameInterval: frameInterval)
-                        }, selector: #selector(TimerTarget.timerEvent), userInfo: nil, repeats: true)
-                        self.displayTimer = displayTimer
-                        RunLoop.main.add(displayTimer, forMode: .common)
-                    }
-                } else {
-                    if let displayTimer = self.displayTimer {
-                        self.displayTimer = nil
-                        displayTimer.invalidate()
-                    }
-                }
+                self.updateDisplayLink()
             }
         }
     }
 
     public init() {
-        if !ProcessInfo.processInfo.isLowPowerModeEnabled && ProcessInfo.processInfo.processorCount > 2 {
-            self.frameSkip = 1
-        } else {
-            self.frameSkip = 2
-        }
+        self.powerStateObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.updateDisplayLink()
+        })
+        self.thermalStateObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.updateDisplayLink()
+        })
     }
 
     deinit {
-        // The timer's target holds the renderer weakly, so a timer left running would fire with nothing to do forever
-        // (#241). Invalidated on the main run loop it was added to; a renderer can be released elsewhere.
-        if let displayTimer = self.displayTimer {
-            Queue.mainQueue().async {
-                displayTimer.invalidate()
-            }
+        if let powerStateObserver = self.powerStateObserver {
+            NotificationCenter.default.removeObserver(powerStateObserver)
+        }
+        if let thermalStateObserver = self.thermalStateObserver {
+            NotificationCenter.default.removeObserver(thermalStateObserver)
+        }
+        self.displayLink?.invalidate()
+    }
+    
+    private func updateDisplayLink() {
+        if !self.isPlaying {
+            self.displayLink?.invalidate()
+            self.displayLink = nil
+            self.displayLinkFps = 0
+            return
+        }
+        let targetFps = dctAnimationTargetFramesPerSecond(isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, processorCount: ProcessInfo.processInfo.processorCount, playingFrameDurations: self.groupContext?.playingFrameDurations() ?? [])
+        if self.displayLink == nil || self.displayLinkFps != targetFps {
+            self.displayLink?.invalidate()
+            self.displayLinkFps = targetFps
+            self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .fps(targetFps), { [weak self] frameDuration in
+                self?.animationTick(frameInterval: Double(frameDuration))
+            })
         }
     }
 
@@ -1058,37 +1089,64 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         if !tasks.isEmpty {
             let tasks0 = tasks.filter { $0.queueAffinity % 2 == 0 }
             let tasks1 = tasks.filter { $0.queueAffinity % 2 == 1 }
-            let allTasks = [tasks0, tasks1]
-
-            let taskCompletions = Atomic<[Int: [() -> Void]]>(value: [:])
-            let queues: [Queue] = [ItemAnimationContext.queue0, ItemAnimationContext.queue1]
-
-            for i in 0 ..< 2 {
-                let partTasks = allTasks[i]
-                let id = i
-                queues[i].async {
+            
+            if !tasks0.isEmpty && tasks1.isEmpty {
+                ItemAnimationContext.queue0.async {
                     var completions: [() -> Void] = []
-                    for task in partTasks {
-                        let complete = task.task()
-                        completions.append(complete)
+                    for task in tasks0 {
+                        completions.append(task.task())
                     }
-
-                    var complete = false
-                    let _ = taskCompletions.modify { current in
-                        var current = current
-                        current[id] = completions
-                        if current.count == 2 {
-                            complete = true
+                    Queue.mainQueue().async {
+                        for f in completions {
+                            f()
                         }
-                        return current
                     }
+                }
+            } else if tasks0.isEmpty && !tasks1.isEmpty {
+                ItemAnimationContext.queue1.async {
+                    var completions: [() -> Void] = []
+                    for task in tasks1 {
+                        completions.append(task.task())
+                    }
+                    Queue.mainQueue().async {
+                        for f in completions {
+                            f()
+                        }
+                    }
+                }
+            } else {
+                let allTasks = [tasks0, tasks1]
 
-                    if complete {
-                        Queue.mainQueue().async {
-                            let allCompletions = taskCompletions.with { $0 }
-                            for (_, fs) in allCompletions {
-                                for f in fs {
-                                    f()
+                let taskCompletions = Atomic<[Int: [() -> Void]]>(value: [:])
+                let queues: [Queue] = [ItemAnimationContext.queue0, ItemAnimationContext.queue1]
+
+                for i in 0 ..< 2 {
+                    let partTasks = allTasks[i]
+                    let id = i
+                    queues[i].async {
+                        var completions: [() -> Void] = []
+                        for task in partTasks {
+                            let complete = task.task()
+                            completions.append(complete)
+                        }
+
+                        var complete = false
+                        let _ = taskCompletions.modify { current in
+                            var current = current
+                            current[id] = completions
+                            if current.count == 2 {
+                                complete = true
+                            }
+                            return current
+                        }
+
+                        if complete {
+                            Queue.mainQueue().async {
+                                let allCompletions = taskCompletions.with { $0 }
+                                for (_, fs) in allCompletions {
+                                    for f in fs {
+                                        f()
+                                    }
                                 }
                             }
                         }
@@ -1096,5 +1154,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 }
             }
         }
+        
+        self.updateDisplayLink()
     }
 }
