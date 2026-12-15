@@ -595,6 +595,10 @@ private final class MediaPlayerContext {
                         self.stoppedAtEnd = false
                         self.seek(timestamp: 0.0, action: .play)
                     } else {
+                        // Energygram: the wave-4g render-graph stop on pause means the renderer may
+                        // have been torn down while paused; start() is a no-op when it is already
+                        // running, so resume must always issue it or audio stays silent forever.
+                        self.audioRenderer?.renderer.start()
                         self.state = .playing(loadedState)
                         self.tick()
                     }
