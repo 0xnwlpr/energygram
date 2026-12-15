@@ -188,7 +188,9 @@
 
 - `//submodules/TelegramVoip:TelegramVoipTests` — 30/30 зелёные (broadcast fetcher, platform, mode routing, versions).
 - `//submodules/MediaPlayer:UniversalMediaPlayerTests` — 28/28 зелёные (ChunkMediaPlayerV2 sources/loops — прямое покрытие wave-4c/5a).
-- `//submodules/Postbox:PostboxTests` — 546/546 зелёные, **но не сразу**.
+- `//submodules/Postbox:PostboxTests` — 546/546 зелёные, **но не сразу** (см. ниже).
+- `//submodules/TelegramCallsUI:TelegramCallsUITests`, `WebUI`, `GalleryUI` — зелёные.
+- `//submodules/Display:DisplayTests` — 519/519 зелёные после фикса SDK-дрейфа (54d8eebfbc): `CAFrameRateRange.preferred` стал Optional в Xcode 27.2. Этот прогон валидирует всю матрицу frame-rate политики wave-1/2 (requested fps × screen rate × LPM × thermal × minimumForHighRate × limitTo60Hz × adaptive) — ядро battery-инфраструктуры.
 
 ### Тесты поймали регрессию wave-5e (02490cebef)
 
