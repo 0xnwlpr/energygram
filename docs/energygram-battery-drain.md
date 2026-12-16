@@ -191,6 +191,10 @@
 - `//submodules/Postbox:PostboxTests` — 546/546 зелёные, **но не сразу** (см. ниже).
 - `//submodules/TelegramCallsUI:TelegramCallsUITests`, `WebUI`, `GalleryUI` — зелёные.
 - `//submodules/Display:DisplayTests` — 519/519 зелёные после фикса SDK-дрейфа (54d8eebfbc): `CAFrameRateRange.preferred` стал Optional в Xcode 27.2. Этот прогон валидирует всю матрицу frame-rate политики wave-1/2 (requested fps × screen rate × LPM × thermal × minimumForHighRate × limitTo60Hz × adaptive) — ядро battery-инфраструктуры.
+- `//submodules/TelegramCore:TelegramCoreTests` — 1994/1994 зелёные (236 skipped — платформенно-условные), host-suite ~30 мин.
+- `//submodules/BroadcastPlayback:BroadcastPlaybackTests` — 132/132 зелёные (host, testbench-лаборатория broadcast-контроллера — подсистема, с которой взаимодействуют seqlock/mmap фиксы).
+
+**Итого раунд: 3528 тестов зелёные, 0 падений.** Матрица: Voip 30 + MediaPlayer 28 + Postbox 546 + CallsUI 265 + WebUI 3 + GalleryUI 11 + Display 519 + TelegramCore 1994 + BroadcastPlayback 132. Тесты поймали одну реальную регрессию (wave-5e), регрессионный само-аудит — две (wave-4g resume, wave-5i race). Все три исправлены и зашиплены в release3.
 
 ### Тесты поймали регрессию wave-5e (02490cebef)
 
