@@ -55,3 +55,31 @@
 screen-on drain в поездках (LTE). Точный замер: Energy Log в Instruments, сценарий "10 раз свернуть/
 открыть приложение с интервалом 30 секунд на LTE" — до фикса каждый цикл давал 5-секундный всплеск
 сетевой активности, после — тишина.
+
+## Автоматический harness (build-input/energy/measure.sh)
+
+Замер одной командой: `build-input/energy/measure.sh <минуты> [девайс] [метка]`
+- iPhone подключён кабелем + trusted; скрипт сам находит первое устройство
+- пишет Power Profiler + Activity Monitor, экспортирует все таблицы, суммаризирует
+  по процессам приложения и расширений: duration-on-core (CPU-время = главный прокси
+  энергии), память, energy impact и прочие колонки Power Profiler
+- результат в build-input/energy/out/<метка>-<timestamp>/summary.txt
+
+Методика сравнения билдов: один и тот же сценарий (runbook выше), одинаковая длительность,
+желательно подряд — energy units относительные, значимы только ratio на одном девайсе.
+Валидировано end-to-end на macOS-трейсе: экспорт/парсинг/группировка работают;
+Power Profiler колонки появятся только на девайсе (device-only template).
+
+## Автоматический harness (build-input/energy/measure.sh, локальный, не трекается)
+
+Замер одной командой: build-input/energy/measure.sh <минуты> [девайс] [метка]
+- iPhone подключён кабелем + trusted; скрипт сам находит первое устройство
+- пишет Power Profiler + Activity Monitor, экспортирует все таблицы, суммаризирует
+  по процессам приложения и расширений: duration-on-core (CPU-время = главный прокси
+  энергии), память, energy impact и прочие колонки Power Profiler
+- результат в build-input/energy/out/<метка>-<timestamp>/summary.txt
+
+Методика сравнения билдов: один и тот же сценарий (runbook выше), одинаковая длительность,
+желательно подряд — energy units относительные, значимы только ratio на одном девайсе.
+Валидировано end-to-end на macOS-трейсе: экспорт/парсинг/группировка работают;
+Power Profiler колонки появятся только на девайсе (device-only template).
