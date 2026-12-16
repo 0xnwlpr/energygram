@@ -280,13 +280,14 @@ public struct EnergyUsageSettings: Codable, Equatable {
         
         let isCapable = cpuCount >= 4
         
-        // Energygram: playback animations default off. This fork exists to spend less
-        // energy on the same UX — and autoplaying videos, GIFs and sticker/emoji loops are
-        // continuous decoders running in every chat, the largest always-on UX energy cost
-        // there is. Videos still play on tap and every toggle is user-reversible in
-        // Settings ▸ Power Saving; translucency, background work and media preloading keep
-        // the upstream defaults (responsiveness over savings there). Users who never
-        // customized these pick the new defaults up through the decode fallbacks; any
+        // Energygram: playback animations and media preloading default off. This fork exists
+        // to spend less energy on the same UX — and autoplaying videos, GIFs and sticker/emoji
+        // loops are continuous decoders running in every chat, while chat-list preloading
+        // downloads media the user may never open (radio is the top battery cost). Videos
+        // still play on tap, stickers and emoji animate once, chat media downloads on view
+        // instead of speculatively. Every toggle is user-reversible in Settings ▸ Power
+        // Saving; translucency and background work keep the upstream defaults. Users who
+        // never customized these pick the new defaults up through the decode fallbacks; any
         // explicit toggle stays as they set it.
         return EnergyUsageSettings(
             activationThreshold: 15,
@@ -296,7 +297,7 @@ public struct EnergyUsageSettings: Codable, Equatable {
             loopEmoji: false,
             fullTranslucency: isCapable,
             extendBackgroundWork: true,
-            autodownloadInBackground: true
+            autodownloadInBackground: false
         )
     }()
     
