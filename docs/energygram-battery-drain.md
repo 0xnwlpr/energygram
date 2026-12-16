@@ -273,3 +273,21 @@ developer-инструмент остаётся доступен как explicit
 Урок: debug/telemetry-фичи апстрима, активные в internal builds, — отдельная поверхность аудита
 для форка, шипящего internal build конечным пользователям. Остальные internal-gated фичи проверены:
 иконки/crash-report — benign, memory-overlay и прочее — за experimental-флагами, аналитики нет вообще.
+
+### Финальный sweep (post-release5): остаточные поверхности
+
+Проверено и закрыто без изменений:
+- **Wallet (TON)**: demand-driven обновления (updateScreenDemand), единственный поллинг — 3с после перемещения
+  подарка в кошелёк, bounded 10 минутами, редкое событие. WalletCard motion — subscriber-counted.
+- **ContactSync**: операционная модель (server/user-driven), не периодика.
+- **NetworkTelemetry**: авторская A/B инфраструктура, спроектирована power-conscious (0.4µs/запрос, wrapper
+  отсутствует когда выключена), server-driven — не трогаем.
+- **Widget release-check / self-test prints**: за `#if DEBUG` + launch-аргументами — в релизе отсутствуют.
+- **LoggingSettings**: logToFile/logToConsole false по умолчанию.
+- **Motion-сенсоры** (QrStudio, WalletCard, камера, WebUI): все subscriber/lifecycle-bound, deviceMotion —
+  копроцессорный low-power.
+- **Экспериментальные дефолты**: все false.
+
+Статический аудит исчерпан по всем поверхностям: таймеры, сенсоры, радио, крипто, медиа-пайплайны,
+расширения, виджеты, debug/telemetry, foreground/push-триггеры, storage, кошелёк, launch-путь.
+Оставшаяся работа — device-валидация по runbook.
