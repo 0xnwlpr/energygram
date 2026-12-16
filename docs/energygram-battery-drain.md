@@ -253,3 +253,10 @@ serial queue. Анализ: endpoint'ы живут только пока тай�
 - **Audio-level PCM scans в звонках — examined, пропущен**: 10 Гц сканирование нескольких потоков —
   тривиальный compute даже при 30 участниках; wakeup-стоимость 10 Гц мала. Gating на потребителей
   уровней — глубокая хирургия в engine-конвейере форка при ничтожном выигрыше.
+- **NSE-3 (фото-пуши качают largest representation) — examined, пропущен как marginal**: выяснено,
+  что standaloneMultipartFetch НЕ сохраняет части в mediaBox (caller собирает dataPart'ы в память
+  только для attachment'а пуша), поэтому full-size служит исключительно превью уведомления. Однако:
+  representations — серверные progressive-сжатые размеры (largest обычно 200-400 КБ, не оригинал),
+  выигрыш выбора 800px ~100-200 КБ на пуш; радио уже разбужено самим пушом (useMainConnection),
+  marginal cost — лишь время дожатия на горячем радио; расширенное превью на 3x-экране теряет
+  качество. `representationForDisplayAtSize` — готовый API если передумаем.
