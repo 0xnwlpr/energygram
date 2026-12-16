@@ -114,6 +114,12 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
     
     private var sampleBuffers: [CMSampleBuffer] = []
     private var lastAcceptedTimestamp: Double?
+
+    // Energygram: a pixel buffer pool for the per-frame copy, keyed by the frame's format — a fresh
+    // IOSurface-backed CVPixelBuffer per frame (30 times a second for the whole screen share) used
+    // to be allocated and handed to the encoder instead.
+    private var pixelBufferPool: CVPixelBufferPool?
+    private var pixelBufferPoolKey: (width: Int, height: Int, format: OSType)?
     
     init(extensionContext: RPBroadcastSampleHandler) {
         self.extensionContext = extensionContext
@@ -251,7 +257,45 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         
         var outputPixelBuffer: CVPixelBuffer?
         let pixelFormat = CVPixelBufferGetPixelFormatType(sourcePixelBuffer)
-        CVPixelBufferCreate(nil, width, height, pixelFormat, nil, &outputPixelBuffer)
+
+        // Energygram: allocate the copy target from a pool instead of creating a fresh
+        // IOSurface-backed buffer for every frame. The encoder holds each buffer only until the
+        // frame is converted, so pooled buffers cycle; a dimension or format change recreates the
+        // pool, and a momentarily exhausted pool falls back to a plain allocation.
+        let poolKey = (width: width, height: height, format: pixelFormat)
+        if let key = self.pixelBufferPoolKey, key.width != poolKey.width || key.height != poolKey.height || key.format != poolKey.format {
+            self.pixelBufferPool = nil
+            self.pixelBufferPoolKey = nil
+        }
+        if self.pixelBufferPool == nil {
+            let poolAttributes: [String: Any] = [
+                kCVPixelBufferPoolMinimumBufferCountKey as String: 3 as NSNumber
+            ]
+            let bufferAttributes: [String: Any] = [
+                kCVPixelBufferWidthKey as String: width as NSNumber,
+                kCVPixelBufferHeightKey as String: height as NSNumber,
+                kCVPixelBufferPixelFormatTypeKey as String: pixelFormat as NSNumber,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
+            ]
+            var pool: CVPixelBufferPool?
+            if CVPixelBufferPoolCreate(nil, poolAttributes as CFDictionary, bufferAttributes as CFDictionary, &pool) == kCVReturnSuccess {
+                self.pixelBufferPool = pool
+                self.pixelBufferPoolKey = poolKey
+            }
+        }
+        if let pool = self.pixelBufferPool {
+            var pooledBuffer: CVPixelBuffer?
+            let auxAttributes: [String: Any] = [
+                kCVPixelBufferPoolAllocationThresholdKey as String: 6 as NSNumber
+            ]
+            let poolResult = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, auxAttributes as CFDictionary, &pooledBuffer)
+            if poolResult == kCVReturnSuccess {
+                outputPixelBuffer = pooledBuffer
+            }
+        }
+        if outputPixelBuffer == nil {
+            CVPixelBufferCreate(nil, width, height, pixelFormat, nil, &outputPixelBuffer)
+        }
         guard let outputPixelBuffer else {
             return
         }
@@ -284,9 +328,14 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         }
         
         if let outputSampleBuffer = sampleBufferFromPixelBuffer(pixelBuffer: outputPixelBuffer) {
+            // Energygram: the completion runs on the media thread once the frame has been converted
+            // (all paths of submitSampleBuffer run it), so signal it and let the wait end as soon as
+            // the conversion finishes instead of blocking the ReplayKit delivery thread for the full
+            // 33 ms timeout on every frame. If a frame ever converts slowly, the same timeout applies
+            // as before — strictly better or equal.
             let semaphore = DispatchSemaphore(value: 0)
             self.screencastCapturer.injectSampleBuffer(outputSampleBuffer, rotation: orientation, completion: {
-                //semaphore.signal()
+                semaphore.signal()
             })
             let _ = semaphore.wait(timeout: DispatchTime.now() + 1.0 / 30.0)
         }
