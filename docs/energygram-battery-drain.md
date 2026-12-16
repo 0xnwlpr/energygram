@@ -260,3 +260,16 @@ serial queue. Анализ: endpoint'ы живут только пока тай�
   выигрыш выбора 800px ~100-200 КБ на пуш; радио уже разбужено самим пушом (useMainConnection),
   marginal cost — лишь время дожатия на горячем радио; расширенное превью на 3x-экране теряет
   качество. `representationForDisplayAtSize` — готовый API если передумаем.
+
+### Wave 5o: reflector benchmark на каждый foreground — КРУПНАЯ находка раунда
+
+`is_appstore_build: false` в конфигурации energygram → `appBuildType = .internal` → upstream-дефолт
+`autoBenchmarkReflectors = true` для internal builds. Результат: **на каждый переход приложения в
+foreground запускался bandwidth-бенчмарк — 30 пакетов/сек × 5 секунд (~440 КБ) + radio tail**,
+чисто ради print в лог, потребителей результатов нет. Для активного пользователя (50+ открытий
+в день) — минуты жизни сотового радио ежедневно. Отключён по умолчанию во всех типах билдов;
+developer-инструмент остаётся доступен как explicit opt-in в experimental settings.
+
+Урок: debug/telemetry-фичи апстрима, активные в internal builds, — отдельная поверхность аудита
+для форка, шипящего internal build конечным пользователям. Остальные internal-gated фичи проверены:
+иконки/crash-report — benign, memory-overlay и прочее — за experimental-флагами, аналитики нет вообще.
