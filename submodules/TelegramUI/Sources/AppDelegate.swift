@@ -1922,11 +1922,12 @@ private func hasEnergygramSiriEntitlement() -> Bool {
             guard let context = context?.context else {
                 return
             }
-            var defaultAutoBenchmarkReflectors = false
-            if case .internal = context.sharedContext.applicationBindings.appBuildType {
-                defaultAutoBenchmarkReflectors = true
-            }
-            if context.sharedContext.immediateExperimentalUISettings.autoBenchmarkReflectors ?? defaultAutoBenchmarkReflectors {
+            // Energygram: never auto-run the reflector benchmark. Upstream defaults it on for
+            // internal builds — and this fork ships one — so every foregrounding of the app used to
+            // flood ~440 KB at 30 packets a second for 5 seconds (plus the radio tail) purely to
+            // print the result. It is a developer tool and stays available as an explicit opt-in
+            // through the experimental setting.
+            if context.sharedContext.immediateExperimentalUISettings.autoBenchmarkReflectors ?? false {
                 reflectorBenchmarkDisposable.set((context.sharedContext.applicationBindings.applicationInForeground
                 |> distinctUntilChanged
                 |> deliverOnMainQueue).startStrict(next: { value in
